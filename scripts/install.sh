@@ -65,14 +65,37 @@ stop_replaced_processes() {
 }
 
 echo ">> Building nightlight-helper (release)..."
-cargo build --release -p nightlight-helper
+# --locked: the binary that ends up root-owned is built from the dependency set
+# pinned in Cargo.lock, not from whatever the resolver would pick today.
+cargo build --locked --release -p nightlight-helper
 
 helper_bin="$repo_root/target/release/cosmic-ext-nightlight-helper"
 [[ -x "$helper_bin" ]] || { echo "helper binary not found at $helper_bin" >&2; exit 1; }
 
 if [[ "$build_gui" -eq 1 ]]; then
     echo ">> Building cosmic-ext-nightlight GUI (release)... (this pulls libcosmic and is slow)"
-    cargo build --release -p cosmic-ext-nightlight
+    cargo build --locked --release -p cosmic-ext-nightlight
+fi
+
+# Stage what gets installed, then hash it, then install from the staged copy.
+# Building and sudo-installing straight out of target/ leaves a window between
+# the build and the elevated copy in which the artifact can be replaced. The
+# staged bytes are copied once and checked against the built ones, so the bytes
+# that pass the check are the bytes that become root-owned.
+echo ">> Staging..."
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+install -m 0755 "$helper_bin" "$stage/cosmic-ext-nightlight-helper"
+built_sum="$(sha256sum "$helper_bin" | cut -d' ' -f1)"
+staged_sum="$(sha256sum "$stage/cosmic-ext-nightlight-helper" | cut -d' ' -f1)"
+if [[ "$built_sum" != "$staged_sum" ]]; then
+    echo "helper staging mismatch: built $built_sum, staged $staged_sum" >&2
+    exit 1
+fi
+echo "   helper sha256 $staged_sum"
+
+if [[ "$build_gui" -eq 1 ]]; then
+    install -m 0755 "$repo_root/target/release/cosmic-ext-nightlight" "$stage/cosmic-ext-nightlight"
 fi
 
 echo ">> Installing (requires sudo)..."
@@ -81,14 +104,14 @@ echo ">> Installing (requires sudo)..."
 # The old GUI is replaced by a link further down.
 sudo rm -f /usr/local/bin/cosmic-nightlight-helper \
     /etc/polkit-1/rules.d/49-cosmic-nightlight.rules
-sudo install -o root -g root -m 0755 "$helper_bin" /usr/local/bin/cosmic-ext-nightlight-helper
+sudo install -o root -g root -m 0755 "$stage/cosmic-ext-nightlight-helper" /usr/local/bin/cosmic-ext-nightlight-helper
 sudo install -o root -g root -m 0644 \
     "$repo_root/polkit/49-cosmic-ext-nightlight.rules" \
     /etc/polkit-1/rules.d/49-cosmic-ext-nightlight.rules
 
 if [[ "$build_gui" -eq 1 ]]; then
     sudo install -o root -g root -m 0755 \
-        "$repo_root/target/release/cosmic-ext-nightlight" /usr/local/bin/cosmic-ext-nightlight
+        "$stage/cosmic-ext-nightlight" /usr/local/bin/cosmic-ext-nightlight
     # The GUI's name before 0.7.0, which an older autostart entry, a keyboard
     # shortcut or a running 0.6 applet may still call. Replaces the old binary.
     sudo ln -sfn cosmic-ext-nightlight /usr/local/bin/cosmic-nightlight
