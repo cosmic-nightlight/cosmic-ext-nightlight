@@ -8,7 +8,7 @@
 //! through the compositor's own display handle or, failing that, the VT bounce.
 //!
 //! Usage:
-//!   cosmic-ext-nightlight-helper --temp <kelvin> [--brightness <0.0-1.0>] [--session-vt <n>]
+//!   cosmic-ext-nightlight-helper --temp <kelvin> [--brightness <0.02-1.0>] [--session-vt <n>]
 //!                            [--fade-ms <milliseconds>] [--live]
 //!   cosmic-ext-nightlight-helper --off          (reset to a neutral ramp)
 //!   cosmic-ext-nightlight-helper --version      (app version + CLI contract number)
@@ -97,6 +97,16 @@ fn parse_args() -> Result<Args, String> {
         ));
     }
 
+    // The parser is the last place that can refuse this before root writes
+    // gamma. Below the floor the ramp is black, and an all-black panel is a
+    // screen nobody can find the reset button on.
+    if brightness < nightlight_core::MIN_BRIGHTNESS {
+        return Err(format!(
+            "brightness must be at least {} (got {brightness}); use --off to reset the screen",
+            nightlight_core::MIN_BRIGHTNESS
+        ));
+    }
+
     Ok(Args {
         kelvin,
         brightness,
@@ -107,7 +117,7 @@ fn parse_args() -> Result<Args, String> {
 
 fn usage() {
     eprintln!(
-        "usage: cosmic-ext-nightlight-helper --temp <kelvin> [--brightness <0.0-1.0>] [--session-vt <n>] [--fade-ms <ms>] [--live]\n       cosmic-ext-nightlight-helper --off\n       cosmic-ext-nightlight-helper --version"
+        "usage: cosmic-ext-nightlight-helper --temp <kelvin> [--brightness <0.02-1.0>] [--session-vt <n>] [--fade-ms <ms>] [--live]\n       cosmic-ext-nightlight-helper --off\n       cosmic-ext-nightlight-helper --version"
     );
 }
 
