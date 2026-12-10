@@ -16,6 +16,19 @@ pub const NEUTRAL_KELVIN: u32 = 6500;
 /// Highest temperature we allow callers to request, in Kelvin.
 pub const MAX_KELVIN: u32 = 10000;
 
+/// The lowest overall brightness the helper will write.
+///
+/// The ramp is a linear ramp scaled by brightness, so a brightness of zero
+/// writes an all-zero ramp: every channel 0, the panel black, and no window to
+/// find again from the screen. The privileged helper is reachable by any
+/// member of `wheel` or `sudo` without a password, so it must not offer that.
+///
+/// 0.02 keeps the ramp maximum at about 2% of full scale, which is a dim but
+/// visible screen. The reset path is `--off`, which writes a true identity
+/// ramp, so nothing legitimate needs a value below this. The GUI slider's own
+/// floor is 0.35, well above it.
+pub const MIN_BRIGHTNESS: f64 = 0.02;
+
 /// Returns the normalized RGB white point (each channel in `0.0..=1.0`)
 /// for a black-body radiator at `kelvin`.
 pub fn white_point(kelvin: u32) -> [f64; 3] {
@@ -102,6 +115,52 @@ fn ramp_for(wp: [f64; 3], brightness: f64, size: usize) -> [Vec<u16>; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn minimum_brightness_still_shows_something() {
+        let [r, g, b] = ramp(3000, MIN_BRIGHTNESS, 256);
+        let max = r
+            .iter()
+            .chain(g.iter())
+            .chain(b.iter())
+            .copied()
+            .max()
+            .expect("ramp is not empty");
+        assert!(
+            max >= 1000,
+            "the dimmest writable ramp tops out at {max}, which is not visible"
+        );
+    }
+
+    #[test]
+    fn zero_brightness_writes_a_black_ramp() {
+        // The case the helper refuses: every channel 0, so the panel goes black
+        // and there is no window left to click.
+        let [r, g, b] = ramp(3000, 0.0, 256);
+        let max = r
+            .iter()
+            .chain(g.iter())
+            .chain(b.iter())
+            .copied()
+            .max()
+            .expect("ramp is not empty");
+        assert_eq!(max, 0, "zero brightness must be all black");
+    }
+
+    #[test]
+    fn a_gui_floor_of_0_35_is_still_writable() {
+        // Checked through the ramp rather than the constants: whatever the
+        // floor becomes, the GUI's own lowest slider step must clear it.
+        let [r, g, b] = ramp(3000, 0.35, 256);
+        let max = r
+            .iter()
+            .chain(g.iter())
+            .chain(b.iter())
+            .copied()
+            .max()
+            .expect("ramp is not empty");
+        assert!(max > 10_000, "0.35 tops out at {max}, under the floor");
+    }
 
     #[test]
     fn neutral_is_identity_white_point() {

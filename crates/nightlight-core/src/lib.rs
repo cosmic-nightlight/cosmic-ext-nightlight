@@ -30,7 +30,7 @@ pub mod gamma;
 pub mod vt;
 mod wireplumber;
 
-pub use gamma::{MAX_KELVIN, MIN_KELVIN, NEUTRAL_KELVIN};
+pub use gamma::{MAX_KELVIN, MIN_BRIGHTNESS, MIN_KELVIN, NEUTRAL_KELVIN};
 
 /// Outcome of an [`apply`] call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
