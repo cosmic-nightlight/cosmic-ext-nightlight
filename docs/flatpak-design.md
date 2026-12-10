@@ -254,8 +254,13 @@ app update" but "does the installed helper still speak the language the GUI
 needs" — so the helper's command line is treated as a **frozen contract**:
 
 ```
---temp <kelvin>   --brightness <0.0-1.0>   --off   --session-vt <n>
+--temp <kelvin>   --brightness <0.02-1.0>   --off   --session-vt <n>
 ```
+
+The brightness floor is newer than the range it replaces. Values below 0.02
+write an all-black ramp, which nobody can recover from by looking at the screen,
+and the helper is reachable without a password. The GUI's own slider bottom is
+0.35, so no GUI ever sends a value the floor refuses.
 
 Nothing in the last four releases changed it. The helper exposes `--version`, the
 GUI checks the host copy at startup, and the setup is re-offered only when the
