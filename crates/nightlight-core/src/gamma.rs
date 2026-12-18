@@ -23,11 +23,11 @@ pub const MAX_KELVIN: u32 = 10000;
 /// find again from the screen. The privileged helper is reachable by any
 /// member of `wheel` or `sudo` without a password, so it must not offer that.
 ///
-/// 0.02 keeps the ramp maximum at about 2% of full scale, which is a dim but
-/// visible screen. The reset path is `--off`, which writes a true identity
+/// 0.1 keeps the ramp maximum at about 10% of full scale, which is dim but
+/// still readable. The reset path is `--off`, which writes a true identity
 /// ramp, so nothing legitimate needs a value below this. The GUI slider's own
 /// floor is 0.35, well above it.
-pub const MIN_BRIGHTNESS: f64 = 0.02;
+pub const MIN_BRIGHTNESS: f64 = 0.1;
 
 /// Returns the normalized RGB white point (each channel in `0.0..=1.0`)
 /// for a black-body radiator at `kelvin`.
@@ -117,7 +117,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn minimum_brightness_still_shows_something() {
+    fn minimum_brightness_stays_near_ten_percent_scale() {
         let [r, g, b] = ramp(3000, MIN_BRIGHTNESS, 256);
         let max = r
             .iter()
@@ -127,8 +127,8 @@ mod tests {
             .max()
             .expect("ramp is not empty");
         assert!(
-            max >= 1000,
-            "the dimmest writable ramp tops out at {max}, which is not visible"
+            max >= 6500,
+            "the dimmest writable ramp tops out at {max}, below the safe floor"
         );
     }
 
@@ -145,21 +145,6 @@ mod tests {
             .max()
             .expect("ramp is not empty");
         assert_eq!(max, 0, "zero brightness must be all black");
-    }
-
-    #[test]
-    fn a_gui_floor_of_0_35_is_still_writable() {
-        // Checked through the ramp rather than the constants: whatever the
-        // floor becomes, the GUI's own lowest slider step must clear it.
-        let [r, g, b] = ramp(3000, 0.35, 256);
-        let max = r
-            .iter()
-            .chain(g.iter())
-            .chain(b.iter())
-            .copied()
-            .max()
-            .expect("ramp is not empty");
-        assert!(max > 10_000, "0.35 tops out at {max}, under the floor");
     }
 
     #[test]

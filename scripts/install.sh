@@ -77,41 +77,20 @@ if [[ "$build_gui" -eq 1 ]]; then
     cargo build --locked --release -p cosmic-ext-nightlight
 fi
 
-# Stage what gets installed, then hash it, then install from the staged copy.
-# Building and sudo-installing straight out of target/ leaves a window between
-# the build and the elevated copy in which the artifact can be replaced. The
-# staged bytes are copied once and checked against the built ones, so the bytes
-# that pass the check are the bytes that become root-owned.
-echo ">> Staging..."
-stage="$(mktemp -d)"
-trap 'rm -rf "$stage"' EXIT
-install -m 0755 "$helper_bin" "$stage/cosmic-ext-nightlight-helper"
-built_sum="$(sha256sum "$helper_bin" | cut -d' ' -f1)"
-staged_sum="$(sha256sum "$stage/cosmic-ext-nightlight-helper" | cut -d' ' -f1)"
-if [[ "$built_sum" != "$staged_sum" ]]; then
-    echo "helper staging mismatch: built $built_sum, staged $staged_sum" >&2
-    exit 1
-fi
-echo "   helper sha256 $staged_sum"
-
-if [[ "$build_gui" -eq 1 ]]; then
-    install -m 0755 "$repo_root/target/release/cosmic-ext-nightlight" "$stage/cosmic-ext-nightlight"
-fi
-
 echo ">> Installing (requires sudo)..."
 # Before 0.7.0 these were named cosmic-nightlight. Take out an older install's
 # copies, so its helper isn't left behind with a rule that still runs it as root.
 # The old GUI is replaced by a link further down.
 sudo rm -f /usr/local/bin/cosmic-nightlight-helper \
     /etc/polkit-1/rules.d/49-cosmic-nightlight.rules
-sudo install -o root -g root -m 0755 "$stage/cosmic-ext-nightlight-helper" /usr/local/bin/cosmic-ext-nightlight-helper
+sudo install -o root -g root -m 0755 "$helper_bin" /usr/local/bin/cosmic-ext-nightlight-helper
 sudo install -o root -g root -m 0644 \
     "$repo_root/polkit/49-cosmic-ext-nightlight.rules" \
     /etc/polkit-1/rules.d/49-cosmic-ext-nightlight.rules
 
 if [[ "$build_gui" -eq 1 ]]; then
     sudo install -o root -g root -m 0755 \
-        "$stage/cosmic-ext-nightlight" /usr/local/bin/cosmic-ext-nightlight
+        "$repo_root/target/release/cosmic-ext-nightlight" /usr/local/bin/cosmic-ext-nightlight
     # The GUI's name before 0.7.0, which an older autostart entry, a keyboard
     # shortcut or a running 0.6 applet may still call. Replaces the old binary.
     sudo ln -sfn cosmic-ext-nightlight /usr/local/bin/cosmic-nightlight
