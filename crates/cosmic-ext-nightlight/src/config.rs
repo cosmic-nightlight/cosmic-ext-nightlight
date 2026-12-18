@@ -1133,11 +1133,11 @@ pub fn format_time(minutes: u32, military: bool) -> String {
 
 /// The lowest brightness the app will use.
 ///
-/// The helper accepts anything down to `0.0`, but that is a black screen, and
-/// because this dims by crushing the gamma ramp rather than by driving the
-/// backlight there is no obvious way back from one. So the slider stops well
-/// short of it, and a stored value below it is raised to it on load; the full
-/// range stays available on the helper's command line. At `0.35` text is still
+/// The helper has its own floor at `nightlight_core::MIN_BRIGHTNESS` (0.1),
+/// where the ramp is already dim. Because this dims by crushing the gamma ramp
+/// rather than by driving the backlight, there is no obvious way back from a
+/// screen that is too dark. So the slider stops well short of that floor, and
+/// a stored value below it is raised to it on load. At `0.35` text is still
 /// easy to read on a white page, which is the case where finding the slider
 /// again matters.
 pub const MIN_BRIGHTNESS: f64 = 0.35;
@@ -1524,6 +1524,15 @@ mod tests {
         assert_eq!(loaded("NaN"), Settings::default().brightness);
 
         let _ = std::fs::remove_dir_all(keys);
+    }
+
+    /// The helper refuses brightness below its own floor, so the slider's floor
+    /// must stay above it.
+    #[test]
+    fn the_slider_floor_clears_the_helpers_floor() {
+        const {
+            assert!(MIN_BRIGHTNESS >= nightlight_core::MIN_BRIGHTNESS);
+        }
     }
 
     /// The same guarantee for the two keys that drove the loop in practice: the

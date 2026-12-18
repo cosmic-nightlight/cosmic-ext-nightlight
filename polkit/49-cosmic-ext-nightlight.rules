@@ -13,10 +13,11 @@
 // well.
 //
 // This rule deliberately says nothing about subject.active or subject.local.
-// The name-based schedule also runs as a user service (cosmic-ext-nightlight
-// .service), whose process has no login session; a session test would deny it
-// and make every schedule change ask for a password. Narrowing that properly
-// means deriving the session in the helper instead, which is a separate change.
+// The name-based schedule also runs as a user service
+// (cosmic-ext-nightlight.service), whose process has no login session; a
+// session test would deny it and make every schedule change ask for a password.
+// Narrowing that properly means deriving the session in the helper instead,
+// which is a separate change.
 //
 // Install to /etc/polkit-1/rules.d/ (see scripts/install.sh).
 //
