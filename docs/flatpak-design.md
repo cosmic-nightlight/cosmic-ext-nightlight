@@ -64,7 +64,7 @@ Second — and this is what keeps the app from being broken on arrival — it is
 runnable *where it sits*, before any setup has happened. A flatpak's own files
 are visible on the host, and `/.flatpak-info` names that location as `app-path`,
 so `probe_host_helper` in
-[`backend.rs`](../crates/cosmic-ext-nightlight/src/backend.rs) tries the two
+[`setup.rs`](../crates/cosmic-ext-nightlight/src/backend/setup.rs) tries the two
 whitelisted host paths first and falls back to the bundled copy's host path.
 pkexec will run it; no rule names that path, so it prompts every time.
 
@@ -82,7 +82,7 @@ about a hundred prompts between sunset and sunrise. That is the sort of thing
 that gets an app pulled from a store.
 
 So pkexec's refusals are damped on a scale of their own — an hour, doubling to
-six (`FIRST_AUTH_RETRY_DELAY` in `backend.rs`). The distinction being drawn is
+six (`FIRST_AUTH_RETRY_DELAY` in `backoff.rs`). The distinction being drawn is
 between a fault that will clear while nobody is watching (a display asleep, no
 CRTCs up yet, the session not foreground — all of which reach the helper and come
 back as its own exit 1) and a person declining, which will not clear until that
@@ -91,7 +91,7 @@ the second kind needs to be rare.
 
 That damping is **shared between our processes**, in the session runtime
 directory beside the record of what is on screen (`backoff_path` in
-`backend.rs`). It has to be: the applet, the settings window and the daemon all
+`backoff.rs`). It has to be: the applet, the settings window and the daemon all
 reconcile on the same tick and queue up behind each other on the apply lock, so a
 refusal only one of them collected would hold off only that one. With a per-
 process backoff, one click with the applet and the settings window both open put
@@ -128,7 +128,7 @@ the toggle's prompt was still up put two dialogs on screen at once.
 **A refusal answers every request made before it.** The applies queued behind a
 prompt were all decided while the user had no answer to go on, so cancelling the
 prompt cancels them too; they never reach pkexec (`refused_since` in
-`backend.rs`). The cut is by time, not by state — what was declined is the
+`backoff.rs`). The cut is by time, not by state — what was declined is the
 authentication, and a request carrying a different temperature would raise the
 identical dialog.
 
@@ -179,7 +179,7 @@ setup, *every* privileged call costs a prompt; spending the first one on the
 install as well as the change is strictly better than spending it on the change
 alone and asking again at sunset. So the first privileged call routes through
 `cosmic-ext-nightlight-setup`, which installs and then forwards the same arguments to
-what it installed. See `privileged_program` in `backend.rs`.
+what it installed. See `privileged_program` in `helper.rs`.
 
 The polkit dialog names that program, so the install is disclosed where consent
 is actually given rather than buried in a notice the user would dismiss. The
@@ -581,7 +581,7 @@ Established by building the flatpak and running it, since none of it is in a spe
 
 Done, on branch `flatpak-sandbox-support`:
 
-- sandbox detection and host routing in `crates/cosmic-ext-nightlight/src/backend.rs`
+- sandbox detection and host routing in `crates/cosmic-ext-nightlight/src/backend/host.rs`
 - the fallback to the bundled helper, so a fresh install tints the screen before
   the setup has ever been run
 - the manifest, in [`flatpak/`](../flatpak/)
