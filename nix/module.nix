@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # NixOS module for cosmic-ext-nightlight. flake.nix exports it as
-# nixosModules.default; see docs/nixos.md for how to use it.
+# nixosModules.default; see the README for how to use it.
 #
 # The package alone is not enough on NixOS. The polkit rule the other packages
 # ship names /usr/bin, and here the helper lives in the Nix store, so this module
