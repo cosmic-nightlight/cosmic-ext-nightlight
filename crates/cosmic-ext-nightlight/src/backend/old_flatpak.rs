@@ -3,15 +3,15 @@
 //! Clearing out the flatpak from before 0.7.0, which had another app ID.
 
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::thread;
 
 use crate::config;
 
-use super::host::{host_command, host_has_file, in_flatpak};
-use super::record::parse_shown;
+use super::host::{host_command, host_test, in_flatpak, stdout_of};
+use super::record::{parse_shown, runtime_file};
 
 /// The path unit of the uninstall cleanup that the host setup of a 0.6 flatpak
 /// installed. See [`retire_old_flatpak`].
@@ -91,16 +91,12 @@ fn old_flatpak_marker() -> Option<PathBuf> {
 /// The installations that have the old flatpak, or `None` if flatpak could not
 /// be asked. A list we could not get says nothing about what is installed.
 fn list_old_flatpak() -> Option<Vec<String>> {
-    let listed = Command::new("flatpak-spawn")
-        .args(["--host", "flatpak", "list", "--app"])
-        .arg("--columns=application,installation")
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    listed
-        .status
-        .success()
-        .then(|| old_flatpak_installations(&String::from_utf8_lossy(&listed.stdout)))
+    let listing = stdout_of(host_command("flatpak").args([
+        "list",
+        "--app",
+        "--columns=application,installation",
+    ]))?;
+    Some(old_flatpak_installations(&listing))
 }
 
 fn retire_old_flatpak_now() {
@@ -117,19 +113,19 @@ fn retire_old_flatpak_now() {
         }
         return;
     }
-    if host_has_file(OLD_CLEANUP_UNIT) {
+    if host_test("-f", OLD_CLEANUP_UNIT) {
         return;
     }
 
     // Whatever of the old one is still running would be left without its files.
-    let _ = Command::new("flatpak-spawn")
-        .args(["--host", "flatpak", "kill", config::OLD_APP_ID])
+    let _ = host_command("flatpak")
+        .args(["kill", config::OLD_APP_ID])
         .stderr(Stdio::null())
         .status();
 
     for installation in installations {
-        let removed = Command::new("flatpak-spawn")
-            .args(["--host", "flatpak", "uninstall", "--noninteractive", "-y"])
+        let removed = host_command("flatpak")
+            .args(["uninstall", "--noninteractive", "-y"])
             .arg("--delete-data")
             .arg(installation_flag(&installation))
             .arg(config::OLD_APP_ID)
@@ -200,23 +196,15 @@ pub(super) fn old_flatpak_shows_tint() -> bool {
         if !in_flatpak() || !had_old_app_id() {
             return false;
         }
-        let Some(runtime_dir) = std::env::var_os("XDG_RUNTIME_DIR") else {
+        let Some(record) = runtime_file(format!(
+            ".flatpak/{}/xdg-run/cosmic-nightlight-shown",
+            config::OLD_APP_ID
+        )) else {
             return false;
         };
-        let record = PathBuf::from(runtime_dir)
-            .join(".flatpak")
-            .join(config::OLD_APP_ID)
-            .join("xdg-run")
-            .join("cosmic-nightlight-shown");
-        let mut command = host_command("cat", None);
-        command.arg("--").arg(record);
-        match command.stderr(Stdio::null()).output() {
-            Ok(output) if output.status.success() => {
-                parse_shown(&String::from_utf8_lossy(&output.stdout))
-                    .is_some_and(|shown| shown.state.is_some())
-            }
-            _ => false,
-        }
+        stdout_of(host_command("cat").arg("--").arg(record))
+            .and_then(|text| parse_shown(&text))
+            .is_some_and(|shown| shown.state.is_some())
     })
 }
 

@@ -3,19 +3,19 @@
 //! Running the privileged helper through `pkexec`.
 
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::config;
 
-use super::host::{bundled_host_path, host_has_executable, in_flatpak};
-use super::lock::with_apply_lock;
+use super::host::{bundled_host_path, host_command, host_test, in_flatpak};
+use super::lock::{locked, with_apply_lock};
 use super::record::TintState;
 use super::setup::{
-    forget_host_helper, host_helper_path, host_setup, setup_is_ineffective, would_prompt,
-    HostSetup, HELPER_CANDIDATES, SETUP_INEFFECTIVE,
+    forget_host_helper, host_helper_path, host_setup, would_prompt, HostSetup, HELPER_CANDIDATES,
+    SETUP_INEFFECTIVE,
 };
 
 /// Resolves the helper path: the first candidate that exists is used, falling
@@ -36,8 +36,11 @@ fn helper_path() -> String {
             return candidate.to_string();
         }
     }
-    if let Some(beside) = libexec_helper_path().filter(|path| path.exists()) {
-        return beside.to_string_lossy().into_owned();
+    let beside_us = std::env::current_exe()
+        .ok()
+        .and_then(|exe| libexec_helper_beside(&exe));
+    if let Some(helper) = beside_us.filter(|path| path.exists()) {
+        return helper.to_string_lossy().into_owned();
     }
     HELPER_CANDIDATES[0].to_string()
 }
@@ -50,13 +53,6 @@ fn helper_path() -> String {
 /// exact path, so it runs without a password like the fixed paths do. It comes
 /// after them so a development build run from `target/` still uses an installed
 /// helper rather than its own copy, which no rule names.
-fn libexec_helper_path() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    libexec_helper_beside(&exe)
-}
-
-/// The path [`libexec_helper_path`] looks at for a given binary. Split out so it
-/// can be tested without depending on where the test binary lives.
 fn libexec_helper_beside(exe: &std::path::Path) -> Option<PathBuf> {
     let prefix = exe.parent()?.parent()?;
     Some(prefix.join("libexec").join("cosmic-ext-nightlight-helper"))
@@ -95,7 +91,10 @@ fn privileged_program() -> (String, bool) {
     if let Ok(path) = std::env::var("COSMIC_EXT_NIGHTLIGHT_HELPER") {
         return (path, false);
     }
-    if in_flatpak() && host_setup() != HostSetup::Ready && !setup_is_ineffective() {
+    if in_flatpak()
+        && host_setup() != HostSetup::Ready
+        && !SETUP_INEFFECTIVE.load(Ordering::Relaxed)
+    {
         if let Some(setup) = bundled_host_path("cosmic-ext-nightlight-setup") {
             return (setup, true);
         }
@@ -139,7 +138,7 @@ pub(super) const PKEXEC_NOT_AUTHORIZED: i32 = 127;
 /// only on a failure path, to resolve what exit 127 meant.
 fn program_exists(program: &str) -> bool {
     if in_flatpak() {
-        host_has_executable(program)
+        host_test("-x", program)
     } else {
         std::path::Path::new(program).exists()
     }
@@ -155,7 +154,7 @@ fn program_exists(program: &str) -> bool {
 /// readable from in here.
 fn run_helper(args: &[String]) -> Result<(), Failure> {
     let (program, installs) = privileged_program();
-    let mut command = pkexec_command();
+    let mut command = host_command("pkexec");
     command
         .arg(&program)
         .args(args)
@@ -241,17 +240,6 @@ fn note_route(route: Option<nightlight_core::Route>) {
     }
 }
 
-/// `pkexec`, reached through `flatpak-spawn --host` when sandboxed.
-fn pkexec_command() -> Command {
-    if in_flatpak() {
-        let mut command = Command::new("flatpak-spawn");
-        command.args(["--host", "pkexec"]);
-        command
-    } else {
-        Command::new("pkexec")
-    }
-}
-
 /// How long a change takes to fade in. Long enough to read as a fade and not a
 /// jump, short enough that a toggle still feels like it answered the click.
 const FADE: Duration = Duration::from_millis(1000);
@@ -291,10 +279,7 @@ pub(super) fn apply_unlocked(state: TintState, brightness: f32) -> Result<(), Fa
 const PREVIEW_PAUSE: Duration = Duration::from_secs(30);
 
 /// When the last preview failed, if one has.
-fn preview_failed_at() -> &'static Mutex<Option<Instant>> {
-    static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
-    &FAILED
-}
+static PREVIEW_FAILED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Shows `kelvin` at `brightness` on the screen without recording it, while a
 /// slider is still being dragged.
@@ -309,9 +294,7 @@ fn preview_failed_at() -> &'static Mutex<Option<Instant>> {
 /// setting, so our other processes go on seeing nothing to do while the drag
 /// lasts. The release applies for real and records what ended up on screen.
 pub(super) fn preview_now(kelvin: u32, brightness: f32) {
-    let paused = preview_failed_at()
-        .lock()
-        .is_ok_and(|failed| failed.is_some_and(|at| at.elapsed() < PREVIEW_PAUSE));
+    let paused = locked(&PREVIEW_FAILED_AT).is_some_and(|at| at.elapsed() < PREVIEW_PAUSE);
     if paused || would_prompt() {
         return;
     }
@@ -319,7 +302,7 @@ pub(super) fn preview_now(kelvin: u32, brightness: f32) {
     if installs {
         return;
     }
-    let mut command = pkexec_command();
+    let mut command = host_command("pkexec");
     command
         .arg(&program)
         .args(tint_args(Some(kelvin), brightness, PREVIEW_FADE))
@@ -329,9 +312,7 @@ pub(super) fn preview_now(kelvin: u32, brightness: f32) {
         .stderr(Stdio::null());
     let shown = with_apply_lock(|| command.status().is_ok_and(|status| status.success()));
     if !shown {
-        if let Ok(mut failed) = preview_failed_at().lock() {
-            *failed = Some(Instant::now());
-        }
+        *locked(&PREVIEW_FAILED_AT) = Some(Instant::now());
     }
 }
 

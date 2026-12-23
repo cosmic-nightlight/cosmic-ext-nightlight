@@ -4,7 +4,9 @@
 
 use std::fs::File;
 use std::os::fd::AsRawFd;
-use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+
+use super::record::runtime_file;
 
 /// Runs `f` holding an exclusive lock shared by every cosmic-ext-nightlight process.
 ///
@@ -63,12 +65,15 @@ pub(super) fn apply_in_flight() -> bool {
 /// and the record of what is on screen if the names match. The old packages'
 /// removal scripts also clear `cosmic-nightlight-shown` by that name.
 fn lock_file() -> Option<File> {
-    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")?;
-    let path = PathBuf::from(runtime_dir).join("cosmic-nightlight-apply.lock");
     File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(path)
+        .open(runtime_file("cosmic-nightlight-apply.lock")?)
         .ok()
+}
+
+/// Locks a mutex, even one whose last holder panicked.
+pub(super) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|err| err.into_inner())
 }

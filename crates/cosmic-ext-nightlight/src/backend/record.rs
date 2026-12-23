@@ -2,13 +2,14 @@
 
 //! The shared record of what is on screen.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::displays::lit_displays;
 use super::host::in_flatpak;
+use super::lock::locked;
 
 /// What the displays are currently showing: `None` for a neutral (untinted)
 /// ramp, `Some(kelvin)` for a tint at that temperature.
@@ -54,6 +55,16 @@ impl Shown {
     }
 }
 
+/// Path of a file our processes share in the session's runtime directory.
+pub(super) fn runtime_file(name: impl AsRef<Path>) -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join(name))
+}
+
+/// When the file at `path` was last written, or `None` if that can't be told.
+pub(super) fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
+
 /// Path of the file tracking what is currently on screen.
 ///
 /// It lives in the user's runtime directory, which does not line up with what
@@ -65,16 +76,15 @@ impl Shown {
 /// never applied it.
 ///
 /// So a record only counts if it was written since the current compositor
-/// started; see [`record_predates_compositor`]. A new session therefore starts
+/// started; see [`record_is_stale`]. A new session therefore starts
 /// out not knowing what is on screen, and its first reconcile asks the helper,
-/// which reads the hardware; see [`assumed`].
+/// which reads the hardware; see [`ASSUMED`].
 ///
 /// Named `-shown` because it holds a [`Shown`]. The older `-applied` file held
 /// only the temperature, and a process from before an upgrade may still be
 /// reading that one; a different name keeps the two from misreading each other.
 fn applied_state_path() -> Option<PathBuf> {
-    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")?;
-    Some(PathBuf::from(runtime_dir).join("cosmic-nightlight-shown"))
+    runtime_file("cosmic-nightlight-shown")
 }
 
 /// Reads what is currently on screen, as recorded by whichever of our
@@ -83,21 +93,16 @@ fn applied_state_path() -> Option<PathBuf> {
 pub fn applied() -> Option<Shown> {
     // Not even this process's own memory survives a new compositor: a daemon
     // run as a user service lives across a quick logout and back in.
-    if record_predates_compositor() || record_predates_import() {
+    if record_is_stale() {
         return None;
     }
-    recorded_on_disk().or_else(|| {
-        assumed()
-            .lock()
-            .unwrap_or_else(|err| err.into_inner())
-            .clone()
-    })
+    recorded_on_disk().or_else(|| locked(&ASSUMED).clone())
 }
 
 /// Records what is now on screen, so another of our processes doesn't re-apply
 /// — and re-flicker — a tint this one just put up.
 pub(super) fn record_applied(shown: &Shown) {
-    *assumed().lock().unwrap_or_else(|err| err.into_inner()) = Some(shown.clone());
+    *locked(&ASSUMED) = Some(shown.clone());
 
     let Some(path) = applied_state_path() else {
         return;
@@ -140,10 +145,7 @@ pub(super) fn discard_record_if_resumed() {
     let now_monotonic = Instant::now();
     let now_wall = SystemTime::now();
 
-    let previous = clock_sample()
-        .lock()
-        .unwrap_or_else(|err| err.into_inner())
-        .replace((now_monotonic, now_wall));
+    let previous = locked(&LAST_RECONCILE).replace((now_monotonic, now_wall));
 
     // Nothing to compare against on this process's first reconcile.
     let Some((then_monotonic, then_wall)) = previous else {
@@ -163,7 +165,7 @@ pub(super) fn discard_record_if_resumed() {
     // tick — which at worst leaves an apply from just before the suspend looking
     // post-resume, i.e. the behavior we had before.
     let resumed_at = now_wall - monotonic;
-    if record_written_since(resumed_at) {
+    if record_modified().is_some_and(|written| written >= resumed_at) {
         return;
     }
 
@@ -173,16 +175,7 @@ pub(super) fn discard_record_if_resumed() {
 
 /// The clocks as of this process's last reconcile, for spotting a suspend across
 /// the gap. `None` until the first one.
-fn clock_sample() -> &'static Mutex<Option<(Instant, SystemTime)>> {
-    static SAMPLE: Mutex<Option<(Instant, SystemTime)>> = Mutex::new(None);
-    &SAMPLE
-}
-
-/// Whether the record was written at or after `instant`. A record we can't stat
-/// counts as not written, so we re-apply rather than trust it.
-fn record_written_since(instant: SystemTime) -> bool {
-    record_modified().is_some_and(|modified| modified >= instant)
-}
+static LAST_RECONCILE: Mutex<Option<(Instant, SystemTime)>> = Mutex::new(None);
 
 /// Whether the record on disk was written before the running compositor
 /// started, and so describes a screen from an earlier session (or from before a
@@ -197,8 +190,16 @@ fn record_written_since(instant: SystemTime) -> bool {
 /// already reads as unknown, and the second is how this behaved before. Nor
 /// does a record we have stopped writing, since its mtime would then never
 /// catch up and every reconcile would apply again.
-fn record_predates_compositor() -> bool {
-    !RECORD_UNUSABLE.load(Ordering::Relaxed) && predates(record_modified(), compositor_started())
+///
+/// A record from before the settings were carried over is stale too. See
+/// [`distrust_older_record`].
+fn record_is_stale() -> bool {
+    if RECORD_UNUSABLE.load(Ordering::Relaxed) {
+        return false;
+    }
+    let written = record_modified();
+    let imported = import_marker_path().and_then(|path| modified(&path));
+    predates(written, compositor_started()) || predates(written, imported)
 }
 
 /// Stops our processes trusting a record written before now. Called once the
@@ -238,24 +239,14 @@ pub fn distrust_older_record() {
     }
 }
 
-/// Whether the record was written before the settings were carried over. See
-/// [`distrust_older_record`].
-fn record_predates_import() -> bool {
-    let imported = import_marker_path()
-        .and_then(|path| std::fs::metadata(path).ok())
-        .and_then(|meta| meta.modified().ok());
-    !RECORD_UNUSABLE.load(Ordering::Relaxed) && predates(record_modified(), imported)
-}
-
 /// The file whose mtime is when the settings were carried over.
 fn import_marker_path() -> Option<PathBuf> {
-    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")?;
-    Some(PathBuf::from(runtime_dir).join("cosmic-nightlight-imported"))
+    runtime_file("cosmic-nightlight-imported")
 }
 
-/// The decision behind [`record_predates_compositor`], split out for tests.
-fn predates(record: Option<SystemTime>, compositor: Option<SystemTime>) -> bool {
-    matches!((record, compositor), (Some(record), Some(compositor)) if record < compositor)
+/// Whether `record` is known to be older than `event`.
+fn predates(record: Option<SystemTime>, event: Option<SystemTime>) -> bool {
+    matches!((record, event), (Some(record), Some(event)) if record < event)
 }
 
 /// When the running compositor started, from its Wayland socket's mtime.
@@ -264,23 +255,21 @@ fn compositor_started() -> Option<SystemTime> {
     // WAYLAND_DISPLAY may be an absolute path to the socket.
     let socket = match PathBuf::from(&display) {
         path if path.is_absolute() => path,
-        name => PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join(name),
+        name => runtime_file(name)?,
     };
-    std::fs::metadata(socket).ok()?.modified().ok()
+    modified(&socket)
 }
 
 /// When the record was last written, or `None` if it can't be stat'ed.
 pub(super) fn record_modified() -> Option<SystemTime> {
-    applied_state_path()
-        .and_then(|path| std::fs::metadata(path).ok())
-        .and_then(|meta| meta.modified().ok())
+    modified(&applied_state_path()?)
 }
 
 /// Forgets what is on screen, so the next `reconcile` applies unconditionally.
 /// Used when something outside our control has reprogrammed the CRTCs and
 /// dropped our gamma LUT — a resume from suspend being the case we can detect.
 fn forget_applied() {
-    *assumed().lock().unwrap_or_else(|err| err.into_inner()) = None;
+    *locked(&ASSUMED) = None;
     if let Some(path) = applied_state_path() {
         let _ = std::fs::remove_file(path);
     }
@@ -294,10 +283,7 @@ fn forget_applied() {
 /// the next session agreed with itself that the screen was neutral and never
 /// cleared it. Not knowing costs one helper call at login, which reads the
 /// hardware and skips the VT bounce when it already shows the right thing.
-fn assumed() -> &'static Mutex<Option<Shown>> {
-    static ASSUMED: Mutex<Option<Shown>> = Mutex::new(None);
-    &ASSUMED
-}
+static ASSUMED: Mutex<Option<Shown>> = Mutex::new(None);
 
 pub(super) fn recorded_on_disk() -> Option<Shown> {
     if RECORD_UNUSABLE.load(Ordering::Relaxed) {

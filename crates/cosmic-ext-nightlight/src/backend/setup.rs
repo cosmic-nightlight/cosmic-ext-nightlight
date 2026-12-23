@@ -2,25 +2,21 @@
 
 //! Finding the helper on the host, and the one-time setup that installs it.
 
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 use super::backoff::{clear_backoff, note_auth_refusal, refused_since};
 use super::helper::{PKEXEC_DISMISSED, PKEXEC_NOT_AUTHORIZED};
-use super::host::{
-    bundled_host_path, host_can_search, host_command, host_has_dir, host_has_executable,
-    host_has_file, in_flatpak,
-};
-use super::lock::with_apply_lock;
+use super::host::{bundled_host_path, host_command, host_test, in_flatpak, stdout_of};
+use super::lock::{locked, with_apply_lock};
 use super::old_flatpak::retire_old_flatpak;
 
 /// Where the helper may live on the host, in priority order. The `.deb` installs
 /// to `/usr/bin`; `install.sh` and the flatpak's host setup use `/usr/local/bin`.
 /// Both paths are whitelisted by the polkit rule, so either can run without a
 /// password — which is why they are tried ahead of the flatpak's own bundled copy
-/// (see [`bundled_helper_path`]), which is not.
+/// (see [`HostHelper::Bundled`]), which is not.
 ///
 /// Sandboxed, a path only wins if its helper speaks our contract. See
 /// [`pick_installed_helper`] for why order alone is not enough.
@@ -41,44 +37,6 @@ const RULE_CANDIDATES: &[&str] = &[
 /// error when nothing is found at all.
 const SETUP_INSTALLS_TO: &str = HELPER_CANDIDATES[1];
 
-/// What looking for one polkit rule turned up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RuleProbe {
-    /// The rule is there.
-    Present,
-    /// It is not: the directory that would hold it is open to us, and does not.
-    Absent,
-    /// No answer. That directory cannot be searched from here, so a rule sitting
-    /// in it looks exactly like one that was never installed.
-    Unreadable,
-}
-
-/// Looks for one polkit rule on the host, keeping "not there" apart from
-/// "cannot look".
-///
-/// `test -f` needs search permission on every directory along the way and
-/// answers false when it is missing either the file or the permission — two
-/// results that mean opposite things to a caller, which is why they cannot be
-/// left folded together here.
-fn probe_rule(path: &str) -> RuleProbe {
-    if host_has_file(path) {
-        return RuleProbe::Present;
-    }
-    let Some(dir) = std::path::Path::new(path)
-        .parent()
-        .and_then(std::path::Path::to_str)
-    else {
-        return RuleProbe::Absent;
-    };
-    // A directory that is there but closed to us is the case this exists for. One
-    // that is not there at all holds no rule and is a genuine `Absent`; `test -x`
-    // alone cannot tell those apart, since both come back false.
-    if host_has_dir(dir) && !host_can_search(dir) {
-        return RuleProbe::Unreadable;
-    }
-    RuleProbe::Absent
-}
-
 /// Whether the host carries the rule that makes the whitelisted helper paths
 /// password-less. Without it those paths are just ordinary programs, and pkexec
 /// prompts for every apply.
@@ -96,19 +54,19 @@ fn probe_rule(path: &str) -> RuleProbe {
 fn host_has_polkit_rule() -> bool {
     RULE_CANDIDATES
         .iter()
-        .map(|path| probe_rule(path))
-        .any(counts_as_installed)
+        .any(|path| may_have_rule(path, host_test))
 }
 
-/// Whether one candidate's probe counts as the rule being installed. See
-/// [`host_has_polkit_rule`] for why "cannot look" lands on the yes side.
-fn counts_as_installed(probe: RuleProbe) -> bool {
-    probe != RuleProbe::Absent
-}
-
-/// The helper we ship inside the flatpak, as the host sees it.
-fn bundled_helper_path() -> Option<String> {
-    bundled_host_path("cosmic-ext-nightlight-helper")
+/// Whether the rule is at `path`, or in a directory we are not allowed to look
+/// in. `test -f` alone answers no to both.
+fn may_have_rule(path: &str, test: impl Fn(&str, &str) -> bool) -> bool {
+    if test("-f", path) {
+        return true;
+    }
+    let Some((dir, _)) = path.rsplit_once('/') else {
+        return false;
+    };
+    test("-d", dir) && !test("-x", dir)
 }
 
 /// What probing the host turned up — which decides whether the answer is worth
@@ -142,17 +100,15 @@ enum HostHelper {
 fn probe_host_helper() -> HostHelper {
     let installed = HELPER_CANDIDATES
         .iter()
-        .filter(|candidate| host_has_executable(candidate))
+        .filter(|candidate| host_test("-x", candidate))
         .map(|candidate| (*candidate, host_helper_contract(candidate)));
     if let Some(found) = pick_installed_helper(installed) {
         return found;
     }
-    if let Some(bundled) = bundled_helper_path() {
-        if host_has_executable(&bundled) {
-            return HostHelper::Bundled(bundled);
-        }
+    match bundled_host_path("cosmic-ext-nightlight-helper") {
+        Some(bundled) if host_test("-x", &bundled) => HostHelper::Bundled(bundled),
+        _ => HostHelper::Missing,
     }
-    HostHelper::Missing
 }
 
 /// Picks from the whitelisted helpers found on the host, given in
@@ -197,14 +153,12 @@ static HOST_HELPER: Mutex<Option<String>> = Mutex::new(None);
 /// The cost is bounded and lands in the right place — two `flatpak-spawn`s per
 /// apply, paid only while degraded, where a password prompt already dwarfs them.
 pub(super) fn host_helper_path() -> String {
-    if let Some(path) = HOST_HELPER.lock().ok().and_then(|held| held.clone()) {
+    if let Some(path) = locked(&HOST_HELPER).clone() {
         return path;
     }
     match probe_host_helper() {
         HostHelper::Whitelisted(path) => {
-            if let Ok(mut held) = HOST_HELPER.lock() {
-                *held = Some(path.clone());
-            }
+            *locked(&HOST_HELPER) = Some(path.clone());
             path
         }
         HostHelper::Outdated(path) | HostHelper::Bundled(path) => path,
@@ -226,9 +180,7 @@ pub(super) fn host_helper_path() -> String {
 /// displays asleep, the session not foreground), and for those this is merely one
 /// re-probe on the next attempt — already damped by the retry backoff.
 pub(super) fn forget_host_helper() {
-    if let Ok(mut held) = HOST_HELPER.lock() {
-        *held = None;
-    }
+    *locked(&HOST_HELPER) = None;
     HOST_SETUP_READY.store(false, Ordering::Relaxed);
 }
 
@@ -345,16 +297,15 @@ const PASSWORDLESS_GROUPS: [&str; 2] = ["sudo", "wheel"];
 fn in_passwordless_group() -> bool {
     static ANSWER: OnceLock<bool> = OnceLock::new();
     *ANSWER.get_or_init(|| {
-        let mut command = host_command("id", None);
+        let mut command = host_command("id");
         command.arg("-Gn");
         if let Ok(user) = std::env::var("USER") {
             command.arg("--").arg(user);
         }
-        let output = match command.stderr(Stdio::null()).output() {
-            Ok(output) if output.status.success() => output,
-            _ => return true,
+        let Some(groups) = stdout_of(&mut command) else {
+            return true;
         };
-        let member = lists_a_passwordless_group(&String::from_utf8_lossy(&output.stdout));
+        let member = lists_a_passwordless_group(&groups);
         if !member {
             println!(
                 "backend: not in sudo or wheel, so changes nobody asked for will wait rather than ask for a password"
@@ -374,14 +325,7 @@ fn lists_a_passwordless_group(groups: &str) -> bool {
 /// Asks the installed helper which command line it speaks. Needs no privilege,
 /// so no pkexec and no prompt.
 fn host_helper_contract(path: &str) -> Option<u32> {
-    let output = Command::new("flatpak-spawn")
-        .args(["--host", path, "--version"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    nightlight_core::parse_contract(&String::from_utf8_lossy(&output.stdout))
+    nightlight_core::parse_contract(&stdout_of(host_command(path).arg("--version"))?)
 }
 
 /// What the settings row says when the setup never got as far as asking, because
@@ -421,8 +365,8 @@ pub fn run_host_setup() -> Result<(), String> {
             return Err(PROMPT_DISMISSED.to_string());
         }
 
-        let status = Command::new("flatpak-spawn")
-            .args(["--host", "pkexec", &script])
+        let status = host_command("pkexec")
+            .arg(&script)
             .status()
             .map_err(|err| format!("could not reach the host ({err})"))?;
 
@@ -463,10 +407,6 @@ pub fn run_host_setup() -> Result<(), String> {
 /// it stops promising an install that is never going to happen.
 pub(super) static SETUP_INEFFECTIVE: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn setup_is_ineffective() -> bool {
-    SETUP_INEFFECTIVE.load(Ordering::Relaxed)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,9 +421,18 @@ mod tests {
     /// happened on every change, in the applet as well as the window.
     #[test]
     fn a_rule_we_cannot_see_is_not_a_rule_that_is_missing() {
-        assert!(counts_as_installed(RuleProbe::Present));
-        assert!(counts_as_installed(RuleProbe::Unreadable));
-        assert!(!counts_as_installed(RuleProbe::Absent));
+        for path in RULE_CANDIDATES {
+            let dir = path.rsplit_once('/').unwrap().0;
+            let installed = |flag: &str, asked: &str| (flag, asked) == ("-f", *path);
+            let closed_dir = |flag: &str, asked: &str| (flag, asked) == ("-d", dir);
+            let open_dir = |flag: &str, asked: &str| flag != "-f" && asked == dir;
+            let no_dir = |_: &str, _: &str| false;
+
+            assert!(may_have_rule(path, installed));
+            assert!(may_have_rule(path, closed_dir));
+            assert!(!may_have_rule(path, open_dir));
+            assert!(!may_have_rule(path, no_dir));
+        }
     }
 
     /// An old `.deb` at `/usr/bin` must not hide a current helper at
@@ -517,22 +466,6 @@ mod tests {
 
     const USR_BIN: &str = HELPER_CANDIDATES[0];
     const USR_LOCAL_BIN: &str = HELPER_CANDIDATES[1];
-
-    /// Each rule candidate has to have a parent directory for [`probe_rule`] to
-    /// ask about, or it could never report anything but `Absent` and the case
-    /// above would be unreachable.
-    #[test]
-    fn every_rule_candidate_has_a_directory_to_probe() {
-        for path in RULE_CANDIDATES {
-            assert!(
-                std::path::Path::new(path)
-                    .parent()
-                    .and_then(std::path::Path::to_str)
-                    .is_some(),
-                "{path} has no parent directory"
-            );
-        }
-    }
 
     #[test]
     fn only_sudo_and_wheel_skip_the_password() {

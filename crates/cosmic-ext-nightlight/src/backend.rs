@@ -69,9 +69,7 @@ pub use worker::{
 };
 
 use backoff::{backing_off, clear_backoff, refused_since, settle_failure};
-use displays::{
-    displays_added, displays_settled, every_connected_display_asleep, lit_displays_from,
-};
+use displays::{displays_added, displays_settled, every_connected_display_asleep, NO_DISPLAYS};
 use helper::{apply_unlocked, Failure};
 use lock::with_apply_lock;
 use record::{
@@ -118,12 +116,9 @@ fn apply_now(state: TintState, brightness: f32, requested_at: SystemTime) -> Out
             }
             // Some screens changed, so as far as the user can see the change
             // happened: don't undo their toggle. The rest is left to reconcile.
-            Err(Failure::Partial) => {
-                settle_failure(&wanted, Failure::Partial);
-                Outcome::Landed
-            }
             Err(failure) => {
-                if settle_failure(&wanted, failure) {
+                let settled = settle_failure(&wanted, failure);
+                if settled || failure == Failure::Partial {
                     Outcome::Landed
                 } else {
                     Outcome::Failed
@@ -270,17 +265,18 @@ pub fn reconcile(state: TintState, brightness: f32) -> Reconcile {
         if every_connected_display_asleep() {
             // Logged once per stretch of sleep, not on every tick: a display
             // can stay asleep all night.
-            if !DEFERRING_WHILE_ASLEEP.swap(true, Ordering::Relaxed) {
-                println!("backend: deferring an unasked apply: every connected display is asleep");
-            }
+            log_once(
+                &DEFERRING_WHILE_ASLEEP,
+                "deferring an unasked apply: every connected display is asleep",
+            );
             // Note that the displays went dark, keeping the tint the record
             // already had. A display that comes back on can come up without its
             // tint, and the record is how the wake gets noticed: without this
             // it still listed the displays from before, so waking them all at
             // once matched it and nothing re-applied.
-            if let Some(record) = record.filter(|record| record.displays != "-") {
+            if let Some(record) = record.filter(|record| record.displays != NO_DISPLAYS) {
                 record_applied(&Shown {
-                    displays: lit_displays_from(Vec::new()),
+                    displays: NO_DISPLAYS.to_owned(),
                     ..record
                 });
             }
@@ -296,24 +292,23 @@ pub fn reconcile(state: TintState, brightness: f32) -> Reconcile {
         if would_prompt() {
             // Once per stretch, like the deferral above: for a user outside the
             // rule's groups this is every tick, all session long.
-            if !DEFERRING_FOR_PASSWORD.swap(true, Ordering::Relaxed) {
-                println!("backend: not applying unasked: it would ask for a password");
-            }
+            log_once(
+                &DEFERRING_FOR_PASSWORD,
+                "not applying unasked: it would ask for a password",
+            );
             return Reconcile::Pending;
         }
         DEFERRING_FOR_PASSWORD.store(false, Ordering::Relaxed);
-        let displays_only = record.as_ref().is_some_and(|record| {
+        // Set when only the lit displays differ from what we want.
+        let same_tint = record.filter(|record| {
             record.state == wanted.state && record.brightness == wanted.brightness
         });
-        if displays_only {
-            let record = record
-                .as_ref()
-                .map_or("-", |record| record.displays.as_str());
+        if let Some(record) = &same_tint {
             // A display going away leaves the others as they were, so there is
             // nothing to apply. A bounce right after an unplug, while the
             // compositor was still tearing that output down, is what left
             // cosmic-comp without its GPU on a hybrid laptop.
-            if !displays_added(record, &wanted.displays) {
+            if !displays_added(&record.displays, &wanted.displays) {
                 record_applied(&wanted);
                 return Reconcile::UpToDate;
             }
@@ -331,7 +326,7 @@ pub fn reconcile(state: TintState, brightness: f32) -> Reconcile {
             // One try per change. A retry is another VT bounce, and a display
             // still coming up is the worst time for one. The next change, or
             // the user's next toggle, tries again.
-            Err(_) if displays_only => {
+            Err(_) if same_tint.is_some() => {
                 eprintln!("backend: re-applying for a new display failed; not retrying");
                 record_applied(&wanted);
                 clear_backoff();
@@ -341,6 +336,13 @@ pub fn reconcile(state: TintState, brightness: f32) -> Reconcile {
             Err(_) => Reconcile::Pending,
         }
     })
+}
+
+/// Logs `message` unless `logged` is already set, and sets it.
+fn log_once(logged: &AtomicBool, message: &str) {
+    if !logged.swap(true, Ordering::Relaxed) {
+        println!("backend: {message}");
+    }
 }
 
 /// Outcome of a [`reconcile`].

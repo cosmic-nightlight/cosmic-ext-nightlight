@@ -37,7 +37,7 @@ pub fn spawn_on_host(
     args: &[&str],
     activation_token: Option<&str>,
 ) -> Result<(), String> {
-    host_command(program, activation_token)
+    host_command_with_token(program, activation_token)
         .args(args)
         .spawn()
         .map(|_| ())
@@ -75,7 +75,7 @@ pub fn spawn_on_host_falling_back(
         return spawn_on_host(program, args, activation_token.as_deref());
     }
 
-    let mut child = host_command(program, activation_token.as_deref())
+    let mut child = host_command_with_token(program, activation_token.as_deref())
         .args(*args)
         .stderr(Stdio::null())
         .spawn()
@@ -94,9 +94,14 @@ pub fn spawn_on_host_falling_back(
     Ok(())
 }
 
-/// The command for running `program` on the host, carrying `activation_token`
+/// The command for running `program` on the host.
+pub(super) fn host_command(program: &str) -> Command {
+    host_command_with_token(program, None)
+}
+
+/// [`host_command`], carrying `activation_token`
 /// as described at [`spawn_on_host`].
-pub(super) fn host_command(program: &str, activation_token: Option<&str>) -> Command {
+fn host_command_with_token(program: &str, activation_token: Option<&str>) -> Command {
     if in_flatpak() {
         let mut command = Command::new("flatpak-spawn");
         command.arg("--host");
@@ -116,36 +121,20 @@ pub(super) fn host_command(program: &str, activation_token: Option<&str>) -> Com
 
 /// Runs `test <flag> <path>` on the host, for probing paths our own filesystem
 /// view cannot see. Any failure to even launch the probe counts as "no".
-fn host_test(flag: &str, path: &str) -> bool {
-    Command::new("flatpak-spawn")
-        .args(["--host", "test", flag, path])
+pub(super) fn host_test(flag: &str, path: &str) -> bool {
+    host_command("test")
+        .args([flag, path])
         .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
+        .is_ok_and(|status| status.success())
 }
 
-/// Whether the host has something to run at `path`.
-pub(super) fn host_has_executable(path: &str) -> bool {
-    host_test("-x", path)
-}
-
-/// As [`host_has_executable`], for a file that is meant to be read rather than
-/// run — the polkit rule is `0644`, so `test -x` would miss it.
-pub(super) fn host_has_file(path: &str) -> bool {
-    host_test("-f", path)
-}
-
-/// Whether `dir` is a directory on the host. Answerable even about one closed to
-/// us, since stat-ing a directory needs search permission on its parent rather
-/// than on the directory itself.
-pub(super) fn host_has_dir(dir: &str) -> bool {
-    host_test("-d", dir)
-}
-
-/// Whether the host lets *us* look inside `dir`. On a directory the execute bit
-/// is search permission, which is what every stat of a path below it needs.
-pub(super) fn host_can_search(dir: &str) -> bool {
-    host_test("-x", dir)
+/// What `command` printed, or `None` if it could not be run or failed.
+pub(super) fn stdout_of(command: &mut Command) -> Option<String> {
+    let output = command.stderr(Stdio::null()).output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// One of our own `/app/libexec` programs, named by its path *on the host* —

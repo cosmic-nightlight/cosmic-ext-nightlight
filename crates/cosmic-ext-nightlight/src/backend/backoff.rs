@@ -7,7 +7,10 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use super::helper::Failure;
-use super::record::{applied, format_applied, parse_applied, record_applied, Shown, TintState};
+use super::lock::locked;
+use super::record::{
+    applied, format_applied, parse_applied, record_applied, runtime_file, Shown, TintState,
+};
 
 /// Deals with an apply that failed, and says whether it counts as done anyway.
 ///
@@ -124,27 +127,18 @@ struct Backoff {
 /// Lives beside the applied record and is read and written under the apply lock,
 /// so it needs no locking of its own.
 fn backoff_path() -> Option<PathBuf> {
-    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")?;
-    Some(PathBuf::from(runtime_dir).join("cosmic-nightlight-backoff"))
+    runtime_file("cosmic-nightlight-backoff")
 }
 
 /// What *this* process is backing off from, consulted when the shared record is
 /// unavailable (no runtime directory, or writing it has failed) so that losing
 /// the file costs us the sharing rather than the damping.
-fn backoff() -> &'static Mutex<Option<Backoff>> {
-    static BACKOFF: Mutex<Option<Backoff>> = Mutex::new(None);
-    &BACKOFF
-}
+static BACKOFF: Mutex<Option<Backoff>> = Mutex::new(None);
 
 /// The backoff in force, preferring the shared record so that a refusal any of
 /// our processes collected counts for all of them.
 fn current_backoff() -> Option<Backoff> {
-    recorded_backoff().or_else(|| {
-        backoff()
-            .lock()
-            .unwrap_or_else(|err| err.into_inner())
-            .clone()
-    })
+    recorded_backoff().or_else(|| locked(&BACKOFF).clone())
 }
 
 fn recorded_backoff() -> Option<Backoff> {
@@ -312,13 +306,13 @@ pub(super) fn clear_backoff() {
 }
 
 /// Writes `backoff` to both the shared record and this process's own copy.
-fn store_backoff(backoff_state: Option<Backoff>) {
-    *backoff().lock().unwrap_or_else(|err| err.into_inner()) = backoff_state.clone();
+fn store_backoff(backoff: Option<Backoff>) {
+    *locked(&BACKOFF) = backoff.clone();
 
     let Some(path) = backoff_path() else {
         return;
     };
-    let result = match backoff_state {
+    let result = match backoff {
         Some(backoff) => std::fs::write(&path, format_backoff(&backoff)),
         None => match std::fs::remove_file(&path) {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
