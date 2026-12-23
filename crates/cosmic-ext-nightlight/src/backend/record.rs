@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The shared record of what is on screen.
+//! The shared record of what is on screen, so our processes don't repeat each
+//! other's changes.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,28 +12,21 @@ use super::displays::lit_displays;
 use super::host::in_flatpak;
 use super::lock::locked;
 
-/// What the displays are currently showing: `None` for a neutral (untinted)
-/// ramp, `Some(kelvin)` for a tint at that temperature.
+/// A tint in Kelvin, or `None` for no tint.
 pub type TintState = Option<u32>;
 
-/// What was put on the screen: the tint, its brightness, and the displays that
-/// were lit at the time. The shared record holds one, and `reconcile` applies
-/// when the one it wants has a different tint or brightness, or a display the
-/// record lacks.
+/// What was put on the screen, and on which displays.
 ///
-/// The displays are there because the tint lives in each CRTC, so a display
-/// that lights up after an apply (one plugged in, or turned back on) can come up
-/// without it while the tint and brightness still match. Re-applying is cheap
-/// when nothing needed changing: the helper reads the hardware first and skips
-/// the VT bounce if every display already shows the ramp. It waits for the
-/// displays to settle first, though; see `DISPLAYS_SETTLE`.
+/// The displays matter because one that lights up later can come up without the
+/// tint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub(super) state: TintState,
-    /// In thousandths, the precision the helper is given it at. Always 1000
-    /// when the tint is off, since off ignores it.
+    /// In thousandths. Always 1000 when the tint is off.
     pub(super) brightness: u32,
-    /// The lit connectors, sorted and comma-separated, or `-` for none.
+    /// The lit connectors, sorted and comma-separated, or [`NO_DISPLAYS`].
+    ///
+    /// [`NO_DISPLAYS`]: super::displays::NO_DISPLAYS
     pub(super) displays: String,
 }
 
@@ -49,7 +43,6 @@ impl Shown {
         }
     }
 
-    /// `state` at `brightness`, on the displays lit right now.
     pub(super) fn now(state: TintState, brightness: f32) -> Self {
         Shown::new(state, brightness, lit_displays())
     }
@@ -65,42 +58,22 @@ pub(super) fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).ok()?.modified().ok()
 }
 
-/// Path of the file tracking what is currently on screen.
-///
-/// It lives in the user's runtime directory, which does not line up with what
-/// it describes in either direction. The directory outlives a logout: systemd
-/// keeps it for `UserStopDelaySec` (10 seconds by default) after the last
-/// session ends, and for good with lingering or another session open. The
-/// gamma LUT, meanwhile, may not: the greeter's compositor can reset it, so a
-/// quick re-login found a record saying the tint was up on a neutral screen and
-/// never applied it.
-///
-/// So a record only counts if it was written since the current compositor
-/// started; see [`record_is_stale`]. A new session therefore starts
-/// out not knowing what is on screen, and its first reconcile asks the helper,
-/// which reads the hardware; see [`ASSUMED`].
-///
-/// Named `-shown` because it holds a [`Shown`]. The older `-applied` file held
-/// only the temperature, and a process from before an upgrade may still be
-/// reading that one; a different name keeps the two from misreading each other.
+/// The record itself. The older `-applied` file has a different format, and
+/// processes from before an upgrade may still read it.
 fn applied_state_path() -> Option<PathBuf> {
     runtime_file("cosmic-nightlight-shown")
 }
 
-/// Reads what is currently on screen, as recorded by whichever of our
-/// processes last applied one. `None` means "unknown", which callers must treat
-/// as "needs applying".
+/// What is on screen, or `None` if we don't know and should apply.
 pub fn applied() -> Option<Shown> {
-    // Not even this process's own memory survives a new compositor: a daemon
-    // run as a user service lives across a quick logout and back in.
+    // Our own memory can be stale too. The daemon outlives a quick logout.
     if record_is_stale() {
         return None;
     }
     recorded_on_disk().or_else(|| locked(&ASSUMED).clone())
 }
 
-/// Records what is now on screen, so another of our processes doesn't re-apply
-/// — and re-flicker — a tint this one just put up.
+/// Records what is now on screen.
 pub(super) fn record_applied(shown: &Shown) {
     *locked(&ASSUMED) = Some(shown.clone());
 
@@ -109,61 +82,38 @@ pub(super) fn record_applied(shown: &Shown) {
     };
     if let Err(err) = std::fs::write(&path, format_shown(shown)) {
         eprintln!("backend: failed to record the applied tint in {path:?}: {err}");
-        // The record is now stuck describing an older tint. Stop reading it, or
-        // every later reconcile would find that stale value and bounce the VT
-        // again trying to "correct" a screen that is already right.
+        // The file still says the old thing, so stop reading it. Otherwise every
+        // tick would try to correct a screen that is already right.
         RECORD_UNUSABLE.store(true, Ordering::Relaxed);
     }
 }
 
-/// How far the wall clock may run ahead of the monotonic clock between two
-/// reconciles before we call it a suspend rather than clock drift. Well above
-/// what NTP slewing or a small step correction produces.
+/// How far the wall clock must run ahead of the monotonic clock to count as a
+/// suspend. Clock corrections are smaller than this.
 const SUSPEND_SKEW: Duration = Duration::from_secs(30);
 
-/// Discards the record of what is on screen when the machine has resumed from
-/// suspend since this process's last reconcile, so the tint gets pushed again.
+/// Forgets the record after a resume from suspend, which clears the tint.
 ///
-/// A resume reprograms the CRTCs and drops the gamma LUT we wrote, leaving the
-/// screen neutral while the record still claims a tint is up — so without this
-/// the reconcile that follows a resume decides there is nothing to do and the
-/// user's night light silently stays off until the next schedule boundary.
-///
-/// Suspending pauses the monotonic clock but not the wall clock, so a gap that
-/// is far longer in wall-clock terms than it is monotonically spans one. If a
-/// platform's clocks don't behave that way we simply never notice a resume,
-/// which is the behavior the app had before.
-///
-/// Every run mode reconciles on the same tick, so several of our processes can
-/// each notice the same resume — and each discard the record the previous one
-/// just wrote, costing an extra flicker per process. Only the first should act,
-/// so a record written since the resume is taken to be another process's fresh
-/// apply rather than a stale pre-suspend one.
-///
-/// Callers must hold the apply lock.
+/// The monotonic clock stops during a suspend and the wall clock doesn't, so a
+/// gap between them gives it away. Callers must hold the apply lock.
 pub(super) fn discard_record_if_resumed() {
     let now_monotonic = Instant::now();
     let now_wall = SystemTime::now();
 
     let previous = locked(&LAST_RECONCILE).replace((now_monotonic, now_wall));
 
-    // Nothing to compare against on this process's first reconcile.
     let Some((then_monotonic, then_wall)) = previous else {
         return;
     };
 
     let monotonic = now_monotonic.duration_since(then_monotonic);
-    // A wall clock that went *backwards* yields an error; treat it as no jump.
     let wall = now_wall.duration_since(then_wall).unwrap_or(monotonic);
     if wall.saturating_sub(monotonic) < SUSPEND_SKEW {
         return;
     }
 
-    // The monotonic clock stood still while we were suspended, so stepping back
-    // from now by the monotonic gap lands at roughly the moment we resumed. It
-    // errs early by however long we were awake before suspending — under one
-    // tick — which at worst leaves an apply from just before the suspend looking
-    // post-resume, i.e. the behavior we had before.
+    // About when we resumed. If the record is newer than that, another of our
+    // processes noticed first and has already applied.
     let resumed_at = now_wall - monotonic;
     if record_modified().is_some_and(|written| written >= resumed_at) {
         return;
@@ -173,26 +123,13 @@ pub(super) fn discard_record_if_resumed() {
     forget_applied();
 }
 
-/// The clocks as of this process's last reconcile, for spotting a suspend across
-/// the gap. `None` until the first one.
+/// Both clocks at this process's last reconcile.
 static LAST_RECONCILE: Mutex<Option<(Instant, SystemTime)>> = Mutex::new(None);
 
-/// Whether the record on disk was written before the running compositor
-/// started, and so describes a screen from an earlier session (or from before a
-/// compositor restart) that may since have been reset.
+/// Whether the record is from before the compositor started, or from before the
+/// settings were carried over (see [`distrust_older_record`]).
 ///
-/// The compositor creates its Wayland socket in the runtime directory when it
-/// starts, so the socket's mtime is that start. Every run mode has
-/// `WAYLAND_DISPLAY`, the daemon's user service included, which is why this is
-/// used rather than `XDG_SESSION_ID`, which a user service does not get.
-///
-/// No record, or no socket to compare with, counts as not stale: the first
-/// already reads as unknown, and the second is how this behaved before. Nor
-/// does a record we have stopped writing, since its mtime would then never
-/// catch up and every reconcile would apply again.
-///
-/// A record from before the settings were carried over is stale too. See
-/// [`distrust_older_record`].
+/// The runtime directory can outlive a logout, but the tint may not.
 fn record_is_stale() -> bool {
     if RECORD_UNUSABLE.load(Ordering::Relaxed) {
         return false;
@@ -202,31 +139,12 @@ fn record_is_stale() -> bool {
     predates(written, compositor_started()) || predates(written, imported)
 }
 
-/// Stops our processes trusting a record written before now. Called once the
-/// settings have been carried over from the app ID used before 0.7.0.
+/// Marks records written before now as not to be trusted. Called after the
+/// settings are carried over from before 0.7.0.
 ///
-/// A record from then was written by 0.6, which always bounced the VT and
-/// recorded the tint whether or not it stayed up. Some compositors clear the
-/// gamma when the VT comes back (Pop's cosmic-comp re-opens the card and resets
-/// it), so the record could say the tint was up on a neutral screen. Trusted,
-/// it kept the screen neutral after the upgrade until the next toggle, schedule
-/// change or login.
-///
-/// The record is only ignored here, never removed. A 0.6 daemon can run on
-/// beside us until the session ends, and a record that disappeared would have it
-/// apply again the old way, with a bounce and a blink. Ignoring it costs one
-/// helper call, which reads the screen and changes nothing when the tint is
-/// already up, and the record that call writes is trusted as usual.
-///
-/// The moment of the import is kept as a file's mtime, not in memory. The
-/// process that imports is often gone a moment later: an applet renames its
-/// panel entry, and cosmic-panel restarts it. The file only means anything
-/// until the record is next written, and the runtime directory goes with the
-/// session.
-///
-/// Never in the flatpak, whose runtime directory is its own per app ID, so the
-/// old flatpak's record is out of sight anyway. Asking there could also cost a
-/// password prompt before the setup.
+/// Version 0.6 recorded a tint even if the compositor had cleared it. The record
+/// isn't deleted, because a 0.6 daemon still running would then apply it again.
+/// The flatpak can't see the old record, so there is nothing to mark.
 pub fn distrust_older_record() {
     if in_flatpak() {
         return;
@@ -239,7 +157,7 @@ pub fn distrust_older_record() {
     }
 }
 
-/// The file whose mtime is when the settings were carried over.
+/// Its mtime is when the settings were carried over.
 fn import_marker_path() -> Option<PathBuf> {
     runtime_file("cosmic-nightlight-imported")
 }
@@ -249,10 +167,10 @@ fn predates(record: Option<SystemTime>, event: Option<SystemTime>) -> bool {
     matches!((record, event), (Some(record), Some(event)) if record < event)
 }
 
-/// When the running compositor started, from its Wayland socket's mtime.
+/// The compositor creates its Wayland socket when it starts.
 fn compositor_started() -> Option<SystemTime> {
     let display = std::env::var_os("WAYLAND_DISPLAY")?;
-    // WAYLAND_DISPLAY may be an absolute path to the socket.
+    // It may be an absolute path.
     let socket = match PathBuf::from(&display) {
         path if path.is_absolute() => path,
         name => runtime_file(name)?,
@@ -260,14 +178,10 @@ fn compositor_started() -> Option<SystemTime> {
     modified(&socket)
 }
 
-/// When the record was last written, or `None` if it can't be stat'ed.
 pub(super) fn record_modified() -> Option<SystemTime> {
     modified(&applied_state_path()?)
 }
 
-/// Forgets what is on screen, so the next `reconcile` applies unconditionally.
-/// Used when something outside our control has reprogrammed the CRTCs and
-/// dropped our gamma LUT — a resume from suspend being the case we can detect.
 fn forget_applied() {
     *locked(&ASSUMED) = None;
     if let Some(path) = applied_state_path() {
@@ -275,14 +189,9 @@ fn forget_applied() {
     }
 }
 
-/// What *this* process believes is on screen, consulted when the shared record
-/// is unavailable (no runtime directory, or writing it has failed).
+/// This process's own copy, for when the file can't be used.
 ///
-/// It starts as `None`, unknown, rather than assuming neutral. Assuming neutral
-/// was wrong after a logout with the tint up: the LUT stays on the hardware, so
-/// the next session agreed with itself that the screen was neutral and never
-/// cleared it. Not knowing costs one helper call at login, which reads the
-/// hardware and skips the VT bounce when it already shows the right thing.
+/// Starts out unknown. A tint from the last session can still be showing.
 static ASSUMED: Mutex<Option<Shown>> = Mutex::new(None);
 
 pub(super) fn recorded_on_disk() -> Option<Shown> {
@@ -293,12 +202,10 @@ pub(super) fn recorded_on_disk() -> Option<Shown> {
     parse_shown(&text)
 }
 
-/// Set when a write to the shared record fails; see [`record_applied`].
+/// Set when the record can't be written. See [`record_applied`].
 static RECORD_UNUSABLE: AtomicBool = AtomicBool::new(false);
 
-/// Parses a recorded tint state, or `None` if the record is unreadable — which
-/// callers must treat as "unknown", never as "off", so a corrupt record can't
-/// convince the daemon a tint it never applied is already up.
+/// Returns `None` for an unreadable record, which must not be taken for "off".
 pub(super) fn parse_applied(text: &str) -> Option<TintState> {
     match text.trim() {
         "off" => Some(None),
@@ -313,7 +220,7 @@ pub(super) fn format_applied(state: TintState) -> String {
     }
 }
 
-/// Renders a [`Shown`] as `<state> <brightness> <displays>`.
+/// `<state> <brightness> <displays>`
 fn format_shown(shown: &Shown) -> String {
     format!(
         "{} {} {}",
@@ -323,8 +230,6 @@ fn format_shown(shown: &Shown) -> String {
     )
 }
 
-/// Parses a [`Shown`], or `None` if the record is unreadable, which callers
-/// treat as unknown.
 pub(super) fn parse_shown(text: &str) -> Option<Shown> {
     let mut fields = text.split_whitespace();
     let shown = Shown {
@@ -365,8 +270,6 @@ mod tests {
         }
     }
 
-    /// A brightness the helper would round to the same value is the same
-    /// state, and off ignores brightness altogether.
     #[test]
     fn brightness_compares_at_the_helpers_precision() {
         assert_eq!(shown(Some(3000), 0.5101), shown(Some(3000), 0.51));
@@ -374,7 +277,6 @@ mod tests {
         assert_eq!(shown(None, 0.3), shown(None, 1.0));
     }
 
-    /// The hotplug case: same tint, a display more.
     #[test]
     fn a_new_display_is_a_different_state() {
         let one = Shown::new(
@@ -388,7 +290,7 @@ mod tests {
             lit_displays_from(vec!["card1-eDP-1".into(), "card1-HDMI-A-1".into()]),
         );
         assert_ne!(one, two);
-        // Order of discovery doesn't matter.
+        // Order doesn't matter.
         let reversed = Shown::new(
             Some(3000),
             1.0,
@@ -407,8 +309,7 @@ mod tests {
         assert_eq!(parse_shown("3500 920 card1-eDP-1 extra"), None);
     }
 
-    /// A quick logout and back in: the runtime directory, and the record in
-    /// it, outlived the old session, but the new compositor started after it.
+    /// The runtime directory survived a quick logout and login.
     #[test]
     fn a_record_from_before_the_compositor_started_is_stale() {
         let login = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
@@ -417,7 +318,7 @@ mod tests {
         assert!(predates(Some(before), Some(login)));
         assert!(!predates(Some(after), Some(login)));
         assert!(!predates(Some(login), Some(login)));
-        // Nothing to compare against: trust the record, as before.
+        // Nothing to compare against, so trust the record.
         assert!(!predates(Some(before), None));
         assert!(!predates(None, Some(login)));
     }

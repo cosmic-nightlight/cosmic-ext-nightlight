@@ -11,56 +11,35 @@ use super::helper::preview_now;
 use super::record::TintState;
 use super::{apply_now, reconcile, Outcome};
 
-/// Queues an [`apply_now`] on a background thread.
-///
-/// The GUI processes must never apply on their event-loop thread: an apply
-/// spawns `pkexec`, waits for polkit, and bounces the VT, which would freeze the
-/// applet or settings window for about a second. Requests that arrive while an
-/// apply is in flight coalesce, so flipping the toggle several times in a row
-/// only applies the state it ended on.
+/// Applies a change the user made, without blocking the window. Only the latest
+/// of several quick changes is applied.
 pub fn apply_in_background(state: TintState, brightness: f32) {
     queue(Request::force(state, brightness, None));
 }
 
-/// Told whether an apply landed. See [`apply_in_background_reporting`].
+/// Called with whether the apply landed.
 pub type Report = Box<dyn FnOnce(bool) + Send>;
 
-/// [`apply_in_background`], but says afterwards whether it worked.
+/// [`apply_in_background`], for a toggle that has to go back if it fails.
 ///
-/// For the one case that has to know: a toggle the user flipped. Turning the
-/// night light on can fail — most often because the password prompt was
-/// dismissed — and a toggle left sitting in the position the user clicked would
-/// then be describing a screen that never changed, and a stored setting that
-/// re-prompts the next time anything starts up. The GUIs use this to put the
-/// toggle back.
-///
-/// The report is **dropped without being called** when a newer request
-/// supersedes this one, since it is then the newer apply that describes the
-/// screen. That covers a request replaced in the queue and one whose settings
-/// moved on while it waited for the lock. Callers must treat that as "no
-/// answer" and leave the toggle alone, not as a failure.
+/// If a newer change takes over, `report` is dropped without being called. That
+/// isn't a failure, so leave the toggle alone.
 pub fn apply_in_background_reporting(state: TintState, brightness: f32, report: Report) {
     queue(Request::force(state, brightness, Some(report)));
 }
 
-/// Queues a preview of `kelvin` at `brightness` for a slider that is still
-/// being dragged. See [`preview_now`]. Follow it with [`apply_in_background`]
-/// when the slider is released.
+/// Shows a slider's position while it is being dragged.
 pub fn preview_in_background(kelvin: u32, brightness: f32) {
     queue(Request::Preview(kelvin, brightness));
 }
 
-/// Queues a [`reconcile`] on the background thread; see [`apply_in_background`].
+/// Runs [`reconcile`] without blocking the window.
 pub fn reconcile_in_background(state: TintState, brightness: f32) {
     queue(Request::Reconcile(state, brightness));
 }
 
 fn queue(request: Request) {
-    // A missing worker, a poisoned lock, and a hung-up receiver all mean the
-    // thread is gone; fall back to running the request inline rather than
-    // dropping the change on the floor. Inline means on the caller's thread,
-    // which for a GUI is its event loop — a bad place to spend a second, but a
-    // better one than losing the change entirely.
+    // If the thread is gone, block the window rather than lose the change.
     let Some(worker) = worker() else {
         request.run();
         return;
@@ -75,20 +54,17 @@ fn queue(request: Request) {
 }
 
 enum Request {
-    /// A change the user asked for: apply it regardless of the record, and tell
-    /// whoever asked whether it landed.
+    /// A change the user made.
     Force {
         state: TintState,
         brightness: f32,
         report: Option<Report>,
-        /// When the user asked, stamped as the request is queued rather than as
-        /// it runs — the two can be a whole password prompt apart, and it is the
-        /// asking that this has to date. See [`apply_now`].
+        /// When the user asked, not when it runs. See [`apply_now`].
         requested_at: SystemTime,
     },
-    /// A scheduled change: apply it only if the screen doesn't already match.
+    /// A change nobody asked for, like a sunset.
     Reconcile(TintState, f32),
-    /// A slider part-way through a drag: show it if that costs nothing.
+    /// A slider being dragged.
     Preview(u32, f32),
 }
 
@@ -102,38 +78,11 @@ impl Request {
         }
     }
 
-    /// Folds a newer request into this one, for the worker's drain loop.
+    /// Combines this request with a newer one. Usually the newer one wins.
     ///
-    /// Usually the newer request simply wins: the earlier ones describe states
-    /// the user has already moved on from, which is the whole point of draining.
-    ///
-    /// A [`Request::Force`] overtaken by a [`Request::Reconcile`] is the one
-    /// pairing that is not that. It is not the user moving on — it is the config
-    /// write the `Force` was queued beside arriving back as a watcher
-    /// notification, and it takes that shape on every single change: the commit
-    /// stores the setting and queues the apply, the store wakes our own
-    /// subscription, and the resulting `ConfigUpdated` reconciles. Both requests
-    /// carry the same freshly-stored values; only their intent differs.
-    ///
-    /// Letting the `Reconcile` win dropped the change. `Reconcile` applies
-    /// nothing when the record already matches, and the record then held only
-    /// the temperature (`record_applied`), so a brightness-only change found its
-    /// temperature unchanged and returned `UpToDate` without touching the
-    /// screen. That left the stored settings describing one screen and the user
-    /// looking at another, and it stayed that way: every later tick reconciles
-    /// the same snapshot against the same record and lands on `UpToDate` again,
-    /// so nothing short of a temperature change or a resume discarding the
-    /// record ever put it right.
-    ///
-    /// Only reachable with an apply already in flight — otherwise the worker has
-    /// taken the `Force` before the watcher gets a word in — which is to say
-    /// while the user is adjusting both sliders in the same second.
-    ///
-    /// So the newer *values* win, as they should. What survives is everything
-    /// that made the `Force` a `Force`: the intent to apply regardless of the
-    /// record, the moment the user asked (which dates the ask against a refusal
-    /// arriving in the meantime — see [`apply_now`]), and the report owed to
-    /// whoever is waiting to hear whether it landed.
+    /// A `Reconcile` after a `Force` is our own config write coming back to us. It
+    /// brings the latest values, but the user's request still has to be applied and
+    /// reported on.
     fn superseded_by(self, newer: Request) -> Request {
         match (self, newer) {
             (
@@ -149,8 +98,7 @@ impl Request {
                 report,
                 requested_at,
             },
-            // A preview is only a courtesy, so it never displaces real work.
-            // The drag's next step, or its release, follows close behind.
+            // A preview never replaces real work.
             (older @ (Request::Force { .. } | Request::Reconcile(..)), Request::Preview(..)) => {
                 older
             }
@@ -166,9 +114,7 @@ impl Request {
                 report,
                 requested_at,
             } => {
-                // An overtaken apply drops its report unanswered, the same as
-                // one superseded in the queue. It only got further because it
-                // had left the queue before the newer change arrived.
+                // Dropped without a report. See [`apply_in_background_reporting`].
                 let landed = match apply_now(state, brightness, requested_at) {
                     Outcome::Landed => Some(true),
                     Outcome::Failed => Some(false),
@@ -186,7 +132,7 @@ impl Request {
     }
 }
 
-/// The apply worker's queue, or `None` if the thread couldn't be spawned.
+/// The queue to the apply thread, or `None` if it couldn't be started.
 fn worker() -> Option<&'static Mutex<Sender<Request>>> {
     static WORKER: OnceLock<Option<Mutex<Sender<Request>>>> = OnceLock::new();
 
@@ -209,12 +155,6 @@ fn worker() -> Option<&'static Mutex<Sender<Request>>> {
 
 fn run_worker(receiver: Receiver<Request>) {
     while let Ok(mut request) = receiver.recv() {
-        // Only the most recent request matters — the earlier ones describe
-        // states the user has already moved on from. Dropping a superseded
-        // `Force` drops its report unanswered, which is the intended signal:
-        // its outcome would describe a screen that request never got to set.
-        // See [`Request::superseded_by`] for the one pairing where the newer
-        // request is not the user moving on, and does not get to win outright.
         while let Ok(newer) = receiver.try_recv() {
             request = request.superseded_by(newer);
         }
@@ -229,9 +169,7 @@ mod tests {
     use crate::backend::tests::t0;
     use std::time::Duration;
 
-    /// Pulls the parts back out of a request, so a fold can be asserted on
-    /// without `Request` needing to be comparable — it holds a boxed callback,
-    /// which is neither `Debug` nor `PartialEq`.
+    /// `Request` holds a callback, so it can't be compared directly.
     fn as_force(request: Request) -> (TintState, f32, Option<Report>, SystemTime) {
         match request {
             Request::Force {
@@ -249,8 +187,6 @@ mod tests {
         }
     }
 
-    /// A drag's preview arriving behind real work must not push it out of the
-    /// queue: the apply the user is owed would never run.
     #[test]
     fn a_preview_does_not_displace_an_apply() {
         let force = Request::force(Some(3500), 0.9, None);
@@ -264,7 +200,6 @@ mod tests {
         ));
     }
 
-    /// The other way round, the release of a drag replaces its previews.
     #[test]
     fn an_apply_replaces_a_pending_preview() {
         let preview = Request::Preview(4000, 0.8);
@@ -275,14 +210,7 @@ mod tests {
         assert!(matches!(newer, Request::Preview(4100, _)));
     }
 
-    /// The queue as a brightness change actually fills it: the commit stores the
-    /// setting and queues the apply, and the store wakes our own config
-    /// subscription, whose `ConfigUpdated` reconciles the very same values. With
-    /// an apply already in flight both are sitting there when the worker drains.
-    ///
-    /// The reconcile used to win, and a reconcile whose temperature matches the
-    /// record applies nothing at all — so the brightness the user just chose
-    /// never reached the screen, and no later tick put it there either.
+    /// Changing the brightness queues both of these.
     #[test]
     fn a_reconcile_does_not_cancel_an_apply_the_user_asked_for() {
         let asked = Request::Force {
@@ -302,9 +230,6 @@ mod tests {
         );
     }
 
-    /// The fold has to keep the moment the *user* asked, not the moment it was
-    /// folded: that timestamp is what decides whether a password prompt refused
-    /// in the meantime has already answered this request. See [`apply_now`].
     #[test]
     fn a_folded_apply_keeps_the_moment_the_user_asked() {
         let asked = Request::Force {
@@ -320,10 +245,6 @@ mod tests {
         assert_eq!(requested_at, t0());
     }
 
-    /// A toggle is put back when its apply doesn't land, which it only hears
-    /// about through the report. Folding has to carry that along, or flipping the
-    /// toggle while another apply is in flight leaves it describing a screen it
-    /// may never have set.
     #[test]
     fn a_folded_apply_still_answers_its_caller() {
         let (tx, rx) = mpsc::channel();
@@ -342,8 +263,6 @@ mod tests {
         assert_eq!(rx.try_recv(), Ok(true));
     }
 
-    /// Two reconciles in a row is the ordinary case for a window that both
-    /// applies and ticks; the fold has to survive being applied repeatedly.
     #[test]
     fn folding_repeatedly_keeps_the_latest_values() {
         let asked = Request::Force {
@@ -363,8 +282,6 @@ mod tests {
         assert_eq!(requested_at, t0());
     }
 
-    /// Nothing above changes what the drain loop is for. A newer apply is the
-    /// user moving on, so it wins outright — values, timestamp and all.
     #[test]
     fn a_newer_apply_supersedes_an_older_one() {
         let asked = Request::Force {
@@ -387,8 +304,6 @@ mod tests {
         assert_eq!(requested_at, newer_at);
     }
 
-    /// And an apply queued *after* a reconcile still replaces it, which is the
-    /// direction that was never in question.
     #[test]
     fn an_apply_supersedes_the_reconcile_before_it() {
         let pending = Request::Reconcile(Some(3500), 1.0);

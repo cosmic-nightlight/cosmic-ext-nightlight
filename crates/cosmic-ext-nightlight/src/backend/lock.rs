@@ -8,62 +8,38 @@ use std::sync::{Mutex, MutexGuard};
 
 use super::record::runtime_file;
 
-/// Runs `f` holding an exclusive lock shared by every cosmic-ext-nightlight process.
+/// Runs `f` while holding a lock shared by all our processes.
 ///
-/// The applet, the settings window, and the daemon can all notice the same
-/// schedule boundary at once. Each apply bounces the VT to steal DRM master, so
-/// two running at once would fight over it and show the user two flickers where
-/// one would do. Whoever gets the lock second re-reads the record, finds the
-/// state already applied, and does nothing.
-///
-/// The lock is advisory `flock`, released by the kernel when the file closes, so
-/// a killed holder cannot wedge it. Without a runtime directory to keep it in we
-/// simply run unserialized, which is what the app did before.
+/// The kernel drops the lock if we crash. With no runtime directory to keep it
+/// in, `f` runs without one.
 pub(super) fn with_apply_lock<T>(f: impl FnOnce() -> T) -> T {
     let Some(lock) = lock_file() else {
         return f();
     };
-    // SAFETY: `lock` owns a live file descriptor for the whole call, and
-    // `flock` only ever inspects the descriptor. The lock is released when
-    // `lock` is dropped at the end of this function.
+    // SAFETY: `lock` keeps the descriptor open for the whole call, and `flock`
+    // only looks at the descriptor. Dropping `lock` releases it.
     unsafe {
         libc::flock(lock.as_raw_fd(), libc::LOCK_EX);
     }
     f()
 }
 
-/// Whether one of our processes is part-way through an apply right now.
-///
-/// A non-blocking probe of the same lock [`with_apply_lock`] takes: whoever is
-/// applying holds it across the whole privileged call, so failing to take it
-/// means a change is in flight — most likely with a password prompt up, waiting
-/// on the user.
-///
-/// Only ever consulted in order to *decline* to act, because that is the only
-/// honest reading of it: taking the lock says nothing was in flight a moment
-/// ago, not that nothing will be a moment later. Nothing here waits, since the
-/// callers are GUI event loops and the wait is as long as a person takes to type
-/// a password. Without a runtime directory to lock in we answer "no", which is
-/// the same way [`with_apply_lock`] fails open.
+/// Whether another process is applying right now, perhaps behind a password
+/// prompt. Doesn't wait, so it is safe to call from a window.
 pub(super) fn apply_in_flight() -> bool {
     let Some(lock) = lock_file() else {
         return false;
     };
-    // SAFETY: `lock` owns a live file descriptor for the whole call, and `flock`
-    // only ever inspects the descriptor. A lock we do take is released when
-    // `lock` is dropped at the end of this function.
+    // SAFETY: `lock` keeps the descriptor open for the whole call, and `flock`
+    // only looks at the descriptor. Dropping `lock` releases it.
     let taken = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
     !taken
 }
 
-/// Opens (creating if needed) the file the apply lock is taken on. `None` when
-/// there is no runtime directory, or it can't be written.
+/// The file the lock is taken on.
 ///
-/// This and the other files we keep in `$XDG_RUNTIME_DIR` still carry the
-/// package's name before 0.7.0, on purpose. Processes started before an upgrade
-/// run on beside new ones until the session ends, and they only share the lock
-/// and the record of what is on screen if the names match. The old packages'
-/// removal scripts also clear `cosmic-nightlight-shown` by that name.
+/// Files in `$XDG_RUNTIME_DIR` keep their names from before 0.7.0. Old processes
+/// keep running after an upgrade and have to share them.
 fn lock_file() -> Option<File> {
     File::options()
         .create(true)

@@ -9,7 +9,7 @@ use super::record::{modified, runtime_file};
 
 const SYSFS_DRM: &str = "/sys/class/drm";
 
-/// How no lit displays is written, since an empty field would not parse.
+/// Written when no display is lit, since the field can't be empty.
 pub(super) const NO_DISPLAYS: &str = "-";
 
 /// A connector with something plugged into it.
@@ -26,8 +26,8 @@ impl Display {
     }
 }
 
-/// The connected displays, from world-readable attributes that never wake a
-/// GPU. Empty if sysfs can't be read.
+/// The connected displays, or none if sysfs can't be read. Reading these files
+/// never wakes a GPU.
 fn connected_displays(sysfs: &Path) -> Vec<Display> {
     let Ok(entries) = std::fs::read_dir(sysfs) else {
         return Vec::new();
@@ -52,11 +52,8 @@ fn connected_displays(sysfs: &Path) -> Vec<Display> {
     displays
 }
 
-/// Whether to hold off an unasked apply because every connected display is
-/// already asleep. See the deferral in `reconcile` for why.
-///
-/// No displays at all counts as awake, so an unreadable sysfs never silently
-/// suppresses a tint.
+/// Whether there are displays and all of them are asleep. Not being able to
+/// tell counts as awake, so the tint is never held back by mistake.
 pub(super) fn every_connected_display_asleep() -> bool {
     all_asleep(&connected_displays(Path::new(SYSFS_DRM)))
 }
@@ -75,7 +72,6 @@ pub(super) fn lit_displays() -> String {
     lit_displays_from(lit)
 }
 
-/// [`lit_displays`] from connector names, split out so it can be tested.
 pub(super) fn lit_displays_from(mut names: Vec<String>) -> String {
     if names.is_empty() {
         return NO_DISPLAYS.to_owned();
@@ -84,8 +80,7 @@ pub(super) fn lit_displays_from(mut names: Vec<String>) -> String {
     names.join(",")
 }
 
-/// Whether `now` has a lit display that `before` did not, both as
-/// [`lit_displays`] gives them.
+/// Whether `now` lists a display that `before` did not.
 pub(super) fn displays_added(before: &str, now: &str) -> bool {
     let before: Vec<&str> = before.split(',').collect();
     now.split(',')
@@ -94,31 +89,21 @@ pub(super) fn displays_added(before: &str, now: &str) -> bool {
 
 /// How long the lit displays must stay the same before a new one is tinted.
 ///
-/// Plugging in a monitor changes the set several times over a few seconds, as
-/// it connects and then wakes, and cosmic-comp is setting the output up all
-/// the while. A VT bounce in that window can make it lose the GPU for good: on
-/// an Intel and NVIDIA laptop every screen went black until a reboot. 30
-/// seconds is two reconcile ticks.
+/// A monitor takes a few seconds to connect and wake. A VT bounce during that
+/// made cosmic-comp lose the GPU on an Intel and NVIDIA laptop, and every screen
+/// stayed black until a reboot.
 const DISPLAYS_SETTLE: Duration = Duration::from_secs(30);
 
-/// Whether the lit displays have been `lit` for at least [`DISPLAYS_SETTLE`],
-/// noting `lit` as the current set if it is a change.
+/// Whether the lit displays have been `lit` for [`DISPLAYS_SETTLE`].
 ///
-/// Kept in a file rather than in memory, because the panel restarts its applets
-/// when a monitor is plugged in. A fresh applet would otherwise see the new set
-/// for the first time and apply straight away, in the middle of the setup this
-/// waits out. The file's mtime is when the set last changed.
-///
-/// Callers must hold the apply lock.
+/// Kept in a file because the panel restarts its applets when a monitor is
+/// plugged in. Callers must hold the apply lock.
 pub(super) fn displays_settled(lit: &str) -> bool {
     let Some(path) = displays_path() else {
-        // Nowhere to keep the time. Applying at once is how this behaved
-        // before it waited at all.
         return true;
     };
     if std::fs::read_to_string(&path).is_ok_and(|seen| seen == lit) {
-        // An mtime we can't read, or one in the future after the clock was set
-        // back, counts as settled, so the wait can't get stuck.
+        // A clock set back must not leave us waiting forever.
         return modified(&path)
             .and_then(|changed| changed.elapsed().ok())
             .is_none_or(|elapsed| elapsed >= DISPLAYS_SETTLE);
@@ -126,12 +111,10 @@ pub(super) fn displays_settled(lit: &str) -> bool {
     std::fs::write(&path, lit).is_err()
 }
 
-/// Path of the file [`displays_settled`] keeps the lit displays in.
 fn displays_path() -> Option<PathBuf> {
     runtime_file("cosmic-nightlight-displays")
 }
 
-/// Reads a sysfs attribute and trims it, or `None` if unreadable.
 fn sysfs_trim(path: &Path) -> Option<String> {
     std::fs::read_to_string(path)
         .ok()
@@ -149,8 +132,7 @@ mod tests {
         }
     }
 
-    /// A closed lid (eDP asleep) with an external monitor lit must still apply
-    /// to the monitor, so one awake display is enough to proceed.
+    /// A closed lid beside a lit external monitor.
     #[test]
     fn one_awake_display_is_enough_to_apply() {
         assert!(!all_asleep(&[display("Off"), display("On")]));
@@ -161,7 +143,7 @@ mod tests {
         assert!(all_asleep(&[display("Off"), display("Off")]));
     }
 
-    /// An empty port can read `Off` too, and must not count as a display.
+    /// Empty ports can read `Off` too.
     #[test]
     fn only_connected_connectors_are_displays() {
         let sysfs = std::env::temp_dir().join(format!(
@@ -190,16 +172,12 @@ mod tests {
         assert!(!displays[0].asleep());
     }
 
-    /// No connected connector at all (an absent or unreadable sysfs) fails
-    /// open so a tint is never silently lost.
     #[test]
     fn no_connectors_at_all_does_not_defer() {
         assert!(connected_displays(Path::new("/nonexistent")).is_empty());
         assert!(!all_asleep(&[]));
     }
 
-    /// Only `Off` counts as asleep. `Standby`/`Suspend`/`PreAuth` are not fully
-    /// dark, so we do not treat them as a reason to defer.
     #[test]
     fn a_non_off_power_state_counts_as_awake() {
         for state in ["Standby", "Suspend", "PreAuth", "On", ""] {
@@ -210,7 +188,6 @@ mod tests {
         }
     }
 
-    /// Unplugging needs no apply: the other displays keep their tint.
     #[test]
     fn only_a_new_display_counts_as_added() {
         assert!(displays_added("card1-eDP-1", "card0-HDMI-A-1,card1-eDP-1"));
