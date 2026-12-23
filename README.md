@@ -3,9 +3,8 @@
   <img src="data/icons/hicolor/scalable/apps/io.github.cosmic_ext_nightlight.svg" width="96" alt="">
   <h1>Night Light for COSMIC™</h1>
   <p>
-    <a href="#install">Install</a> ·
-    <a href="#using-it">Using it</a> ·
-    <a href="#known-limitations">Known limitations</a> ·
+    <a href="#guides">Guides</a> ·
+    <a href="#for-contributing">For Contributing</a> ·
     <a href="#how-it-works">How it works</a>
   </p>
 </div>
@@ -41,7 +40,11 @@ This is an unofficial community project. It isn't made or endorsed by System76.
 </table>
 </div>
 
-## Install
+## Guides
+
+<a id="install"></a>
+<details>
+<summary><b>Install</b></summary>
 
 **1. Get the package.** On Pop!_OS or Ubuntu:
 
@@ -204,114 +207,69 @@ removes the helper.
 
 </details>
 
-<details>
-<summary><b>Build from source</b> (for development)</summary>
-
-You'll need a Rust toolchain and these packages (Debian and Ubuntu names):
-
-```sh
-sudo apt install build-essential pkg-config libdrm-dev libxkbcommon-dev \
-    libwayland-dev libfontconfig-dev libexpat1-dev
-```
-
-Then run:
-
-```sh
-./scripts/install.sh --gui     # build and install everything
-./scripts/uninstall.sh         # remove it all again
-```
-
-To build the `.deb`, `.rpm`, Arch or Nix package, see [PACKAGING.md](PACKAGING.md). For packagers:
-[docs/flatpak-design.md](docs/flatpak-design.md) explains the flatpak setup, and
-[docs/cosmic-store.md](docs/cosmic-store.md) covers the COSMIC Store listing.
-
-<details>
-<summary>Build the flatpak yourself</summary>
-
-The build runs offline, so first generate `cargo-sources.json`, the list of
-crates it needs:
-
-```sh
-sudo apt-get install flatpak flatpak-builder
-flatpak install flathub com.system76.Cosmic.BaseApp \
-    org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 \
-    org.freedesktop.Sdk.Extension.rust-stable//25.08
-
-cd flatpak
-python3 -m venv venv
-./venv/bin/pip install aiohttp==3.14.5 tomlkit==0.15.2
-curl -sSLO https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/41c20aa10819cdb2a4f3ca171758a96d1955c018/cargo/flatpak-cargo-generator.py
-./venv/bin/python flatpak-cargo-generator.py ../Cargo.lock -o cargo-sources.json
-python3 generate-local-manifest.py
-
-flatpak-builder --force-clean --user --install build io.github.cosmic_ext_nightlight.local.json
-flatpak run io.github.cosmic_ext_nightlight
-```
-
-This builds from your working tree. To build the pinned release in
-`io.github.cosmic_ext_nightlight.json` instead, see [flatpak/README.md](flatpak/README.md).
-
-</details>
-
-</details>
-
 **2. Add the applet:** **COSMIC Settings → Desktop → Panel** (or **Dock**)
 **→ Configure applets → Add applet → Night Light**.
 
-Click the Night Light icon to turn it on or open its settings.
+</details>
 
-## Using it
+<a id="using-it"></a>
+<details>
+<summary><b>Using It Guide</b></summary>
 
 Click the applet to turn Night Light on or off and set the warmth.
 
-**Night Light Settings…** opens from the applet or your app launcher.
+Click **Night Light Settings…** to change the brightness, add a keyboard shortcut
+or pick a schedule:
 
-There you can lower the brightness while the tint is on, and add a keyboard
-shortcut (defaults to Super+Shift+N).
-
-You can also pick a schedule:
-
-- **Sunset to Sunrise** follows the sun. It works out where you are from your
-  time zone, so it never asks for your location.
+- **Sunset to Sunrise** follows the sun. It uses your time zone, so it never asks
+  for your location.
 - **Custom Schedule** turns it on and off at times you pick.
 - **Off** stays manual.
 
 If you switch it on or off by hand, the schedule takes over again at its next
 change.
 
-<details>
-<summary>Running the schedule without the applet</summary>
+**Without the applet:** turn on **Run in Background** in Settings to keep your
+schedule running. The option appears once the applet is off your panel and dock.
 
-The applet runs your schedule while it's on your panel or dock. If you remove it, turn on **Run in Background** in Settings
-(it appears once the applet is gone), or use the systemd service:
-
-```sh
-systemctl --user enable --now cosmic-ext-nightlight.service
-```
-
-(From a source install, copy `systemd/cosmic-ext-nightlight.service` into
-`~/.config/systemd/user/` first.)
 </details>
 
+<a id="troubleshooting"></a>
 <details>
-<summary>Advanced: run the helper directly</summary>
+<summary><b>Troubleshooting</b></summary>
+
+**The screen is stuck with a tint.** Run this to reset it:
 
 ```sh
-pkexec /usr/bin/cosmic-ext-nightlight-helper --temp 3500            # warm tint
-pkexec /usr/bin/cosmic-ext-nightlight-helper --temp 4000 --brightness 0.9
-pkexec /usr/bin/cosmic-ext-nightlight-helper --off                 # reset
+pkexec /usr/bin/cosmic-ext-nightlight-helper --off
 ```
 
-(Use `/usr/local/bin/...` if you installed with `scripts/install.sh`.)
+For the Flatpak or a source install, use `/usr/local/bin` in place of `/usr/bin`.
+This command doesn't work on NixOS.
+
+**It asks for a password every time.** Check that running `groups` lists `sudo`
+or `wheel`. On the Flatpak, open **Night Light Settings** and click **Set Up** or
+**Update** if you see it. On Fedora Atomic, you may have an
+[old permission file](flatpak/README.md#repeated-password-prompts-on-fedora-atomic).
+
+**The schedule doesn't run.** Add the applet to your panel or dock, or turn on
+**Run in Background** in Settings.
+
+**A monitor didn't get the tint.** Wait a minute after plugging it in. If that
+doesn't help, turn Night Light off and on again.
+
+**Something else?** [Open an issue](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/issues)
+with your Linux distribution, your Night Light version and this log:
+
+```sh
+journalctl --user -b | grep -E 'nightlight|backend: '
+```
+
 </details>
 
-## Translating
-
-The app is English-only for now, but it's ready for translations. A translation
-is one file, and no coding is needed. Partial translations are welcome. See
-[docs/translating.md](docs/translating.md).
-
-## Known limitations
+<a id="known-limitations"></a>
+<details>
+<summary><b>Known Limitations</b></summary>
 
 - On some systems the screen flickers briefly (1–2 seconds) when the tint
   changes. Most systems change without it.
@@ -322,7 +280,17 @@ is one file, and no coding is needed. Partial translations are welcome. See
 - Requires admin rights (membership in `wheel` or `sudo`).
 - Doesn't work on Asahi Linux (Apple Silicon Macs) yet. See [#57].
 
----
+</details>
+
+## For Contributing
+
+- For adding or updating translations, see [docs/translating.md](docs/translating.md).
+  No coding is needed.
+- For building from source, see [docs/building.md](docs/building.md).
+- For how the code is laid out, see [docs/architecture.md](docs/architecture.md).
+- For building the `.deb`, `.rpm`, Arch or Nix package, see [PACKAGING.md](PACKAGING.md).
+- For building the Flatpak, see [flatpak/README.md](flatpak/README.md).
+- For reporting a bug or suggesting an idea, [open an issue](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/issues).
 
 ## How it works
 
@@ -340,8 +308,7 @@ by [jjo/drm-colortemp]. It switches to another virtual terminal so COSMIC lets
 go of the lock, writes the colors and switches back. This is what causes the
 brief flicker.
 
-The color curve uses Tanner Helland's color temperature formula. For how the
-code is laid out, see [docs/architecture.md](docs/architecture.md).
+The color curve uses Tanner Helland's color temperature formula.
 
 ---
 
