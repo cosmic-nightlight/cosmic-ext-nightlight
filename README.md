@@ -2,27 +2,14 @@
 <div align="center">
   <img src="data/icons/hicolor/scalable/apps/io.github.cosmic_ext_nightlight.svg" width="96" alt="">
   <h1>Night Light for COSMIC™</h1>
+  <p>Warmer screen colors at night, right from your COSMIC panel.</p>
   <p>
     <a href="#install">Install</a> ·
     <a href="#using-it">Using it</a> ·
-    <a href="#known-limitations">Known limitations</a> ·
-    <a href="#how-it-works">How it works</a>
+    <a href="#good-to-know">Good to know</a> ·
+    <a href="#more-docs">More docs</a>
   </p>
 </div>
-
-Night Light is an applet for the COSMIC desktop that warms your screen's colors
-at night to cut blue light. It can follow your local sunset and sunrise or a
-schedule you set, and it can also dim the screen when the night light turns on.
-
-COSMIC won't have a built-in night light until Epoch 3 ([cosmic-epoch#2498]).
-The usual tools (`redshift`, `gammastep`, `wlsunset`) don't work on it either.
-See [How it works](#how-it-works).
-
-This is an unofficial community project. It isn't made or endorsed by System76.
-
-> This project was called `cosmic-nightlight` before 0.7.0.
-
-## Screenshots
 
 <div align="center">
 <table>
@@ -30,28 +17,31 @@ This is an unofficial community project. It isn't made or endorsed by System76.
 <td align="center">
 <img src="docs/screenshots/applet_light.png#gh-light-mode-only" height="300" alt="Night Light applet popup">
 <img src="docs/screenshots/applet_dark.png#gh-dark-mode-only" height="300" alt="Night Light applet popup">
-<br><sub>The panel popup, with the on/off toggle and warmth slider</sub>
 </td>
 <td align="center">
 <img src="docs/screenshots/settings_light.png#gh-light-mode-only" height="300" alt="Night Light settings window">
 <img src="docs/screenshots/settings_dark.png#gh-dark-mode-only" height="300" alt="Night Light settings window">
-<br><sub>The settings window, with the schedule, warmth and brightness</sub>
 </td>
 </tr>
 </table>
 </div>
 
+Turn it on when you want it, or let it follow the sunset. It can dim the screen
+too.
+
+This is an unofficial community project. It isn't made or endorsed by System76.
+
 ## Install
 
-**1. Get the package.** On Pop!_OS or Ubuntu:
+### Pop!_OS and Ubuntu
 
-- Download the latest `cosmic-ext-nightlight_*.deb` from the
-  [Releases](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/releases)
-  page.
-- Open it with the **COSMIC Store** and click **Install**
-  (or run `sudo apt install ./cosmic-ext-nightlight_*.deb`).
+1. Download the latest `cosmic-ext-nightlight_*.deb` from the
+   [Releases](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/releases)
+   page.
+2. Open it with the **COSMIC Store** and click **Install**.
+3. [Add it to your panel](#add-it-to-your-panel).
 
-On another system, open yours below:
+### Other systems
 
 <details>
 <summary><b>Fedora</b></summary>
@@ -87,10 +77,10 @@ If you have an older version installed, type `y` when pacman asks to remove
 <details>
 <summary><b>NixOS</b></summary>
 
-If something doesn't work, please [open an issue](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/issues).
-The flatpak doesn't work on NixOS.
+**New to flakes?** Follow the [step by step guide](docs/nixos.md#new-to-flakes)
+instead.
 
-If your system uses a flake, add this line inside `inputs` in `/etc/nixos/flake.nix`:
+Add this line inside `inputs` in `/etc/nixos/flake.nix`:
 
 ```nix
 cosmic-ext-nightlight.url = "github:cosmic-nightlight/cosmic-ext-nightlight/v0.7.0";
@@ -104,244 +94,139 @@ cosmic-ext-nightlight.nixosModules.default
 { programs.cosmic-ext-nightlight.enable = true; }
 ```
 
-Then rebuild as you normally do.
-
-**Updating to a new release:** change `v0.x.x` in the `cosmic-ext-nightlight.url`
-line to the new version, then run
-`sudo nix flake update cosmic-ext-nightlight --flake /etc/nixos` and rebuild.
-
-**Set up before 0.7.0?** Do the same with the `cosmic-nightlight.url` line, then
-run `sudo nix flake update cosmic-nightlight --flake /etc/nixos` and rebuild.
-
-**Trying the Nightly build:** use `nightly` in place of `v0.7.0` in that line.
-It gets fixes first but can have bugs. Running the same `nix flake update`
-command and rebuilding then brings you the newest one.
-
-<details>
-<summary>New to flakes? Step by step</summary>
-
-**1. Turn on flakes.** Add this line to `/etc/nixos/configuration.nix`, inside
-the main `{ ... }` block:
-
-```nix
-nix.settings.experimental-features = [ "nix-command" "flakes" ];
-```
-
-Then run:
-
-```sh
-sudo nixos-rebuild switch
-```
-
-**2. Create the flake file.** Check which NixOS version you're on:
-
-```sh
-nixos-version
-```
-
-It prints something like `25.11.1234.abcdef`, and you need the first part
-(`25.11` here). Create `/etc/nixos/flake.nix` with this in it, changing `25.11`
-to your version:
-
-```nix
-{
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
-    cosmic-ext-nightlight.url = "github:cosmic-nightlight/cosmic-ext-nightlight/v0.7.0";
-  };
-
-  outputs = { nixpkgs, cosmic-ext-nightlight, ... }: {
-    nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
-      modules = [
-        ./configuration.nix
-        cosmic-ext-nightlight.nixosModules.default
-        { programs.cosmic-ext-nightlight.enable = true; }
-      ];
-    };
-  };
-}
-```
-
-**3. Install it.**
-
-```sh
-sudo nixos-rebuild switch --flake /etc/nixos#nixos
-```
-
-Use this command from now on whenever you rebuild your system.
-
-</details>
+Then rebuild as you normally do. See [docs/nixos.md](docs/nixos.md) for updating
+and the Nightly build.
 
 </details>
 
 <details>
-<summary><b>Flatpak</b> (optional, any system except NixOS)</summary>
+<summary><b>Flatpak</b> (any system except NixOS)</summary>
 
 Download the latest `cosmic-ext-nightlight-*.flatpak` from the
 [Releases](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/releases)
-page.
-
-**New install (or updating from 0.7.0+):**
+page and run:
 
 ```sh
 flatpak install --user ./cosmic-ext-nightlight-*.flatpak
 ```
 
-**Upgrading from 0.6 or earlier:**
+Then open **Night Light Settings** from your app launcher and click **Set Up**
+(or **Update**).
+
+**Upgrading from 0.6 or earlier?** Run this instead. Your settings and panel icon
+carry over.
 
 ```sh
 flatpak uninstall io.github.cosmic_nightlight && flatpak install --user ./cosmic-ext-nightlight-*.flatpak
 ```
 
-Then open **Night Light Settings** from your app launcher and click **Set Up**
-(or **Update**). Your settings and panel icon carry over on an upgrade.
+**Last ran 0.5.1 or earlier?** Also remove its old helper:
 
-> If you last ran version 0.5.1 or earlier, also remove its old helper:
-> `sudo rm -f /usr/local/bin/cosmic-nightlight-helper /etc/polkit-1/rules.d/49-cosmic-nightlight.rules`
+```sh
+sudo rm -f /usr/local/bin/cosmic-nightlight-helper /etc/polkit-1/rules.d/49-cosmic-nightlight.rules
+```
 
-To remove it later, run `flatpak uninstall io.github.cosmic_ext_nightlight`. This also
-removes the helper.
+**To uninstall,** run `flatpak uninstall io.github.cosmic_ext_nightlight`. This
+also removes the helper.
 
 </details>
 
-<details>
-<summary><b>Build from source</b> (for development)</summary>
+To build it yourself, see [docs/building.md](docs/building.md).
 
-You'll need a Rust toolchain and these packages (Debian and Ubuntu names):
+### Add it to your panel
 
-```sh
-sudo apt install build-essential pkg-config libdrm-dev libxkbcommon-dev \
-    libwayland-dev libfontconfig-dev libexpat1-dev
-```
-
-Then run:
-
-```sh
-./scripts/install.sh --gui     # build and install everything
-./scripts/uninstall.sh         # remove it all again
-```
-
-To build the `.deb`, `.rpm`, Arch or Nix package, see [PACKAGING.md](PACKAGING.md). For packagers:
-[docs/flatpak-design.md](docs/flatpak-design.md) explains the flatpak setup, and
-[docs/cosmic-store.md](docs/cosmic-store.md) covers the COSMIC Store listing.
-
-<details>
-<summary>Build the flatpak yourself</summary>
-
-The build runs offline, so first generate `cargo-sources.json`, the list of
-crates it needs:
-
-```sh
-sudo apt-get install flatpak flatpak-builder
-flatpak install flathub com.system76.Cosmic.BaseApp \
-    org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 \
-    org.freedesktop.Sdk.Extension.rust-stable//25.08
-
-cd flatpak
-python3 -m venv venv
-./venv/bin/pip install aiohttp==3.14.5 tomlkit==0.15.2
-curl -sSLO https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/41c20aa10819cdb2a4f3ca171758a96d1955c018/cargo/flatpak-cargo-generator.py
-./venv/bin/python flatpak-cargo-generator.py ../Cargo.lock -o cargo-sources.json
-python3 generate-local-manifest.py
-
-flatpak-builder --force-clean --user --install build io.github.cosmic_ext_nightlight.local.json
-flatpak run io.github.cosmic_ext_nightlight
-```
-
-This builds from your working tree. To build the pinned release in
-`io.github.cosmic_ext_nightlight.json` instead, see [flatpak/README.md](flatpak/README.md).
-
-</details>
-
-</details>
-
-**2. Add the applet:** **COSMIC Settings → Desktop → Panel** (or **Dock**)
+Open **COSMIC Settings → Desktop → Panel** (or **Dock**)
 **→ Configure applets → Add applet → Night Light**.
-
-Click the Night Light icon to turn it on or open its settings.
 
 ## Using it
 
-Click the applet to turn Night Light on or off and set the warmth.
+Click the Night Light icon to turn it on or off and set the warmth.
 
-**Night Light Settings…** opens from the applet or your app launcher.
+Click **Night Light Settings…** to change the brightness, pick a schedule or add
+a keyboard shortcut.
 
-There you can lower the brightness while the tint is on, and add a keyboard
-shortcut (defaults to Super+Shift+N).
+<details>
+<summary><b>Schedules</b></summary>
 
-You can also pick a schedule:
-
-- **Sunset to Sunrise** follows the sun. It works out where you are from your
-  time zone, so it never asks for your location.
+- **Sunset to Sunrise** follows the sun. It uses your time zone, so it never asks
+  for your location.
 - **Custom Schedule** turns it on and off at times you pick.
-- **Off** stays manual.
+- **Off** leaves it up to you.
 
 If you switch it on or off by hand, the schedule takes over again at its next
 change.
 
-<details>
-<summary>Running the schedule without the applet</summary>
+</details>
 
-The applet runs your schedule while it's on your panel or dock. If you remove it, turn on **Run in Background** in Settings
-(it appears once the applet is gone), or use the systemd service:
+<details>
+<summary><b>Running a schedule without the applet</b></summary>
+
+The applet runs your schedule while it's on your panel or dock. If you remove it,
+turn on **Run in Background** in Settings. The option appears once the applet is
+gone.
+
+If you'd rather use systemd (not available with the Flatpak):
 
 ```sh
 systemctl --user enable --now cosmic-ext-nightlight.service
 ```
 
-(From a source install, copy `systemd/cosmic-ext-nightlight.service` into
-`~/.config/systemd/user/` first.)
 </details>
+
+## Good to know
+
+- You need to be an administrator on your computer (in the `wheel` or `sudo`
+  group).
+- On some systems the screen flickers for a second or two when the tint changes.
+- It doesn't work on Asahi Linux (Apple Silicon Macs) yet. See [#57].
 
 <details>
-<summary>Advanced: run the helper directly</summary>
+<summary><b>Smaller things</b></summary>
 
-```sh
-pkexec /usr/bin/cosmic-ext-nightlight-helper --temp 3500            # warm tint
-pkexec /usr/bin/cosmic-ext-nightlight-helper --temp 4000 --brightness 0.9
-pkexec /usr/bin/cosmic-ext-nightlight-helper --off                 # reset
-```
-
-(Use `/usr/local/bin/...` if you installed with `scripts/install.sh`.)
-</details>
-
-## Translating
-
-The app is English-only for now, but it's ready for translations. A translation
-is one file, and no coding is needed. Partial translations are welcome. See
-[docs/translating.md](docs/translating.md).
-
-## Known limitations
-
-- On some systems the screen flickers briefly (1–2 seconds) when the tint
-  changes. Most systems change without it.
 - A monitor you plug in can take up to a minute to get the tint.
-- Sunset to Sunrise can be off by a few minutes, since it goes by your time
-  zone rather than your exact location. Use a **Custom Schedule** if you want
-  exact times.
-- Requires admin rights (membership in `wheel` or `sudo`).
-- Doesn't work on Asahi Linux (Apple Silicon Macs) yet. See [#57].
+- Sunset to Sunrise can be off by a few minutes, since it goes by your time zone.
+  Use a **Custom Schedule** if you want exact times.
+- The app is English-only for now. [Translations are welcome](docs/translating.md).
+- This project was called `cosmic-nightlight` before 0.7.0.
 
----
+</details>
 
 ## How it works
 
-COSMIC doesn't support the Wayland protocol that night light tools use to
-change screen colors yet ([cosmic-comp#764]). So this app writes the colors
-straight to the kernel's display driver (DRM) instead.
+<details>
+<summary><b>Why COSMIC needs its own night light app</b></summary>
+
+COSMIC won't have a built-in night light until Epoch 3 ([cosmic-epoch#2498]). The
+usual tools (`redshift`, `gammastep`, `wlsunset`) don't work on it either, because
+COSMIC doesn't support the Wayland protocol they need yet ([cosmic-comp#764]).
+
+So this app writes the colors straight to the kernel's display driver (DRM).
+
+</details>
+
+<details>
+<summary><b>How it changes the colors</b></summary>
 
 COSMIC holds an exclusive lock on the display (DRM master), so normally nothing
-else can change it. A root helper borrows a copy of COSMIC's own handle to the
-display and writes the colors through that. The kernel treats it as coming from
-COSMIC.
+else can change it. A small helper that runs as root borrows a copy of COSMIC's
+own handle to the display and writes the colors through that.
 
-If that doesn't work on your system, the helper falls back to the method used
-by [jjo/drm-colortemp]. It switches to another virtual terminal so COSMIC lets
-go of the lock, writes the colors and switches back. This is what causes the
-brief flicker.
+If that doesn't work on your system, the helper falls back to the method used by
+[jjo/drm-colortemp]. It switches to another virtual terminal so COSMIC lets go of
+the lock, writes the colors and switches back. This is what causes the flicker.
 
-The color curve uses Tanner Helland's color temperature formula. For how the
-code is laid out, see [docs/architecture.md](docs/architecture.md).
+The color curve uses Tanner Helland's color temperature formula.
+
+</details>
+
+## More docs
+
+- [Debugging](docs/debugging.md) if something isn't working
+- [NixOS](docs/nixos.md) for updating, the Nightly build and a flakes guide
+- [Building](docs/building.md) from source
+- [Translating](docs/translating.md) into your language, no coding needed
+- [Architecture](docs/architecture.md) for how the code is laid out
+- [Packaging](PACKAGING.md) for the `.deb`, `.rpm`, Arch and Nix packages
 
 ---
 

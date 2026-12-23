@@ -174,7 +174,7 @@ with the others; `scripts/check-version.sh` checks it.
 
 [`flake.nix`](flake.nix) builds the package from
 [`nix/package.nix`](nix/package.nix) and exports a NixOS module,
-[`nix/module.nix`](nix/module.nix). The README shows how users add it.
+[`nix/module.nix`](nix/module.nix). [docs/nixos.md](docs/nixos.md) shows how users add it.
 
 The package installs the same files as the `.deb`, with one difference: the
 helper goes in `libexec/`, not `bin/`. It runs as root, so it stays off `PATH`
