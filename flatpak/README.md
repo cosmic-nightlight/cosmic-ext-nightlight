@@ -84,7 +84,8 @@ Checking only package names also misses version and git revision changes.
 
 ```bash
 sudo apt-get install flatpak-builder
-flatpak install flathub com.system76.Cosmic.BaseApp org.freedesktop.Sdk//25.08 \
+flatpak install flathub com.system76.Cosmic.BaseApp \
+    org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 \
     org.freedesktop.Sdk.Extension.rust-stable//25.08
 ```
 

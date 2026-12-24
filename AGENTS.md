@@ -14,8 +14,25 @@ short and plain, and follow [docs/release-notes/README.md](docs/release-notes/RE
   before a list, a command or a code block is fine.
 - Leave out CI, test and internal changes.
 
-Code comments and docs aimed at developers (like `docs/flatpak-design.md`) can
-go into as much detail as they need.
+Docs aimed at developers (like `docs/flatpak-design.md`) can go into as much
+detail as they need. Code comments can't. See below.
+
+## Writing code
+
+Write code a person can read from top to bottom without stopping.
+
+- Most code needs no comment. Use a clear name instead.
+- When a comment is needed, say why in one or two lines. Don't repeat what the
+  code says.
+- Don't tell the history of old bugs or argue against designs we didn't pick.
+  That belongs in the commit message.
+- Put longer reasoning in `docs/architecture.md` or `docs/flatpak-design.md`.
+- Always keep `SAFETY` notes, and short warnings about hardware, compositor and
+  polkit behavior that the code can't show. Losing one brings the bug back.
+- No em dashes in comments or log messages.
+- Reuse what is there before writing a new helper. Don't add a wrapper,
+  type or option for something used once unless it makes the code clearer.
+- Keep functions short and files about one thing.
 
 ## Pull requests
 
