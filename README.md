@@ -21,6 +21,7 @@ See [How it works](#how-it-works).
 This is an unofficial community project. It isn't made or endorsed by System76.
 
 > This project was called `cosmic-nightlight` before 0.7.0.
+
 > Note this project was built with the assistance of an LLM. All code was reviewed and tested by hand.
 ## Screenshots
 
