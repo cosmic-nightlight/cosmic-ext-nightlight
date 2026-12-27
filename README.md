@@ -4,8 +4,7 @@
   <h1>Night Light for COSMIC™</h1>
   <p>
     <a href="#guides">Guides</a> ·
-    <a href="#for-contributing">For Contributing</a> ·
-    <a href="#how-it-works">How it works</a>
+    <a href="#for-contributing">For Contributing</a>
   </p>
 </div>
 
@@ -14,7 +13,29 @@ at night to cut blue light. It can follow your local sunset and sunrise or a
 schedule you set, and it can also dim the screen when the night light turns on.
 
 COSMIC won't have a built-in night light until Epoch 3 ([cosmic-comp#2059]).
-The usual tools (`redshift`, `gammastep`, `wlsunset`) don't work on it either. See [How it works](#how-it-works).
+The usual tools (`redshift`, `gammastep`, `wlsunset`) don't work on it either.
+
+<a id="how-it-works"></a>
+<details>
+<summary>See how it works</summary>
+
+COSMIC doesn't support the Wayland protocol that night light tools use to
+change screen colors yet ([cosmic-comp#764]). So this app writes the colors
+straight to the kernel's display driver (DRM) instead.
+
+COSMIC holds an exclusive lock on the display (DRM master), so normally nothing
+else can change it. A root helper borrows a copy of COSMIC's own handle to the
+display and writes the colors through that. The kernel treats it as coming from
+COSMIC.
+
+If that doesn't work on your system, the helper falls back to the method used
+by [jjo/drm-colortemp]. It switches to another virtual terminal so COSMIC lets
+go of the lock, writes the colors and switches back. This is what causes the
+brief flicker.
+
+The color curve uses Tanner Helland's color temperature formula.
+
+</details>
 
 This is an unofficial community project. It isn't made or endorsed by System76.
 
@@ -289,24 +310,6 @@ journalctl --user -b | grep -E 'nightlight|backend: '
 - For building the `.deb`, `.rpm`, Arch or Nix package, see [PACKAGING.md](PACKAGING.md).
 - For building the Flatpak, see [flatpak/README.md](flatpak/README.md).
 - For reporting a bug or suggesting an idea, [open an issue](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/issues).
-
-## How it works
-
-COSMIC doesn't support the Wayland protocol that night light tools use to
-change screen colors yet ([cosmic-comp#764]). So this app writes the colors
-straight to the kernel's display driver (DRM) instead.
-
-COSMIC holds an exclusive lock on the display (DRM master), so normally nothing
-else can change it. A root helper borrows a copy of COSMIC's own handle to the
-display and writes the colors through that. The kernel treats it as coming from
-COSMIC.
-
-If that doesn't work on your system, the helper falls back to the method used
-by [jjo/drm-colortemp]. It switches to another virtual terminal so COSMIC lets
-go of the lock, writes the colors and switches back. This is what causes the
-brief flicker.
-
-The color curve uses Tanner Helland's color temperature formula.
 
 ---
 
