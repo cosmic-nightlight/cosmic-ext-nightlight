@@ -320,12 +320,11 @@ journalctl --user -b | grep -E 'nightlight|backend: '
 <br>
 <dl><dd>
 
-- On some systems the screen flickers briefly (1–2 seconds) when the tint
-  changes. Most systems change without it.
-- A monitor you plug in can take up to a minute to get the tint.
+- On some systems, the screen flickers briefly (1–2 seconds) when the tint
+  changes, although most systems don't flicker.
+- External monitors that you plug in can take up to a minute to tint.
 - Sunset to Sunrise can be off by a few minutes, since it goes by your time
-  zone rather than your exact location. Use a **Custom Schedule** if you want
-  exact times.
+  zone rather than your exact location. If you'd like an exact time, use the **Custom Schedule**.
 - Requires admin rights (membership in `wheel` or `sudo`).
 - Doesn't work on Asahi Linux (Apple Silicon Macs) yet. See [#57].
 
