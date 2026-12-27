@@ -275,40 +275,12 @@ change.
 **Without the applet:** turn on **Run in Background** in Settings to keep your
 schedule running. The option appears once the applet is off your panel and dock.
 
-</dd></dl>
-</details>
-
-<a id="troubleshooting"></a>
-<details>
-<summary><b>Troubleshooting</b></summary>
-<br>
-<dl><dd>
-
-**The screen is stuck with a tint.** Run this to reset it:
+**If the screen gets stuck with a tint:** run this to reset it. For the Flatpak or
+a source install, use `/usr/local/bin` in place of `/usr/bin`. It doesn't work on
+NixOS.
 
 ```sh
 pkexec /usr/bin/cosmic-ext-nightlight-helper --off
-```
-
-For the Flatpak or a source install, use `/usr/local/bin` in place of `/usr/bin`.
-This command doesn't work on NixOS.
-
-**It asks for a password every time.** Check that running `groups` lists `sudo`
-or `wheel`. On the Flatpak, open **Night Light Settings** and click **Set Up** or
-**Update** if you see it. On Fedora Atomic, you may have an
-[old permission file](flatpak/README.md#repeated-password-prompts-on-fedora-atomic).
-
-**The schedule doesn't run.** Add the applet to your panel or dock, or turn on
-**Run in Background** in Settings.
-
-**A monitor didn't get the tint.** Wait a minute after plugging it in. If that
-doesn't help, turn Night Light off and on again.
-
-**Something else?** [Open an issue](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/issues)
-with your Linux distribution, your Night Light version and this log:
-
-```sh
-journalctl --user -b | grep -E 'nightlight|backend: '
 ```
 
 </dd></dl>
@@ -325,7 +297,8 @@ journalctl --user -b | grep -E 'nightlight|backend: '
 - External monitors that you plug in can take up to a minute to tint.
 - Sunset to Sunrise can be off by a few minutes, since it goes by your time
   zone rather than your exact location. If you'd like an exact time, use the **Custom Schedule**.
-- Requires admin rights (membership in `wheel` or `sudo`).
+- Requires admin rights (membership in `wheel` or `sudo`). Without them, it asks
+  for a password every time.
 - Doesn't work on Asahi Linux (Apple Silicon Macs) yet. See [#57].
 
 </dd></dl>
@@ -334,10 +307,7 @@ journalctl --user -b | grep -E 'nightlight|backend: '
 ## For Contributing
 
 - For adding or updating translations, see [docs/translating.md](docs/translating.md).
-- For building from source, see [docs/building.md](docs/building.md).
-- For how the code is laid out, see [docs/architecture.md](docs/architecture.md).
-- For building the `.deb`, `.rpm`, Arch or Nix package, see [PACKAGING.md](PACKAGING.md).
-- For building the Flatpak, see [flatpak/README.md](flatpak/README.md).
+- For building or changing the code, see [docs/building.md](docs/building.md).
 - For reporting a bug or suggesting an idea, [open an issue](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/issues).
 
 ---

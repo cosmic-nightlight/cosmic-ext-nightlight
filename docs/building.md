@@ -40,6 +40,10 @@ Then turn it on:
 systemctl --user enable --now cosmic-ext-nightlight.service
 ```
 
+## Changing the code
+
+[architecture.md](architecture.md) explains how the code is laid out.
+
 ## Packaging
 
 - [PACKAGING.md](../PACKAGING.md) covers the `.deb`, `.rpm`, Arch and Nix packages.
