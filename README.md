@@ -17,7 +17,7 @@ The usual tools (`redshift`, `gammastep`, `wlsunset`) don't work on it either.
 
 <a id="how-it-works"></a>
 <details>
-<summary>See how it works</summary>
+<summary><b>See how it works</b></summary>
 <br>
 <dl><dd>
 
