@@ -19,6 +19,8 @@ The usual tools (`redshift`, `gammastep`, `wlsunset`) don't work on it either.
 <details>
 <summary>See how it works</summary>
 
+---
+
 COSMIC doesn't support the Wayland protocol that night light tools use to
 change screen colors yet ([cosmic-comp#764]). So this app writes the colors
 straight to the kernel's display driver (DRM) instead.
@@ -34,6 +36,8 @@ go of the lock, writes the colors and switches back. This is what causes the
 brief flicker.
 
 The color curve uses Tanner Helland's color temperature formula.
+
+---
 
 </details>
 
@@ -66,6 +70,8 @@ This is an unofficial community project. It isn't made or endorsed by System76.
 <details>
 <summary><b>Install</b></summary>
 
+---
+
 **1. Get the package.** On Pop!_OS or Ubuntu:
 
 - Download the latest `cosmic-ext-nightlight_*.deb` from the
@@ -79,6 +85,8 @@ On another system, open yours below:
 <details>
 <summary><b>Fedora</b></summary>
 
+---
+
 You'll need Fedora 44 or newer. Download the latest `cosmic-ext-nightlight-*.rpm`
 from the [Releases](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/releases)
 page and run:
@@ -89,10 +97,14 @@ sudo dnf install ./cosmic-ext-nightlight-*.rpm
 
 On Fedora Atomic, use the Flatpak below instead.
 
+---
+
 </details>
 
 <details>
 <summary><b>Arch Linux</b></summary>
+
+---
 
 Download the latest `cosmic-ext-nightlight-*.pkg.tar.zst` from the
 [Releases](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/releases)
@@ -105,10 +117,14 @@ sudo pacman -U ./cosmic-ext-nightlight-*.pkg.tar.zst
 If you have an older version installed, type `y` when pacman asks to remove
 `cosmic-nightlight`.
 
+---
+
 </details>
 
 <details>
 <summary><b>NixOS</b></summary>
+
+---
 
 If something doesn't work, please [open an issue](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/issues).
 The flatpak doesn't work on NixOS.
@@ -142,6 +158,8 @@ command and rebuilding then brings you the newest one.
 
 <details>
 <summary>New to flakes? Step by step</summary>
+
+---
 
 **1. Turn on flakes.** Add this line to `/etc/nixos/configuration.nix`, inside
 the main `{ ... }` block:
@@ -195,10 +213,14 @@ Use this command from now on whenever you rebuild your system.
 
 </details>
 
+---
+
 </details>
 
 <details>
 <summary><b>Flatpak</b> (optional, any system except NixOS)</summary>
+
+---
 
 Download the latest `cosmic-ext-nightlight-*.flatpak` from the
 [Releases](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/releases)
@@ -225,16 +247,22 @@ Then open **Night Light Settings** from your app launcher and click **Set Up**
 To remove it later, run `flatpak uninstall io.github.cosmic_ext_nightlight`. This also
 removes the helper.
 
+---
+
 </details>
 
 **2. Add the applet:** **COSMIC Settings → Desktop → Panel** (or **Dock**)
 **→ Configure applets → Add applet → Night Light**.
+
+---
 
 </details>
 
 <a id="using-it"></a>
 <details>
 <summary><b>Using It Guide</b></summary>
+
+---
 
 Click the applet to turn Night Light on or off and set the warmth.
 
@@ -252,11 +280,15 @@ change.
 **Without the applet:** turn on **Run in Background** in Settings to keep your
 schedule running. The option appears once the applet is off your panel and dock.
 
+---
+
 </details>
 
 <a id="troubleshooting"></a>
 <details>
 <summary><b>Troubleshooting</b></summary>
+
+---
 
 **The screen is stuck with a tint.** Run this to reset it:
 
@@ -285,11 +317,15 @@ with your Linux distribution, your Night Light version and this log:
 journalctl --user -b | grep -E 'nightlight|backend: '
 ```
 
+---
+
 </details>
 
 <a id="known-limitations"></a>
 <details>
 <summary><b>Known Limitations</b></summary>
+
+---
 
 - On some systems the screen flickers briefly (1–2 seconds) when the tint
   changes. Most systems change without it.
@@ -299,6 +335,8 @@ journalctl --user -b | grep -E 'nightlight|backend: '
   exact times.
 - Requires admin rights (membership in `wheel` or `sudo`).
 - Doesn't work on Asahi Linux (Apple Silicon Macs) yet. See [#57].
+
+---
 
 </details>
 
