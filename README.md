@@ -259,11 +259,10 @@ removes the helper.
 
 Click the applet to turn Night Light on or off and set the warmth.
 
-Click **Night Light Settings…** to change the brightness, add a keyboard shortcut
+Click **Night Light Settings…** to change the brightness, add a keyboard shortcut, 
 or pick a schedule:
 
-- **Sunset to Sunrise** follows the sun. It uses your time zone, so it never asks
-  for your location.
+- **Sunset to Sunrise** follows the sunset and sunrise times based on your selected time zone region. 
 - **Custom Schedule** turns it on and off at times you pick.
 - **Off** stays manual.
 
@@ -271,7 +270,7 @@ If you switch it on or off by hand, the schedule takes over again at its next
 change.
 
 **Without the applet:** turn on **Run in Background** in Settings to keep your
-schedule running. The option appears once the applet is off your panel and dock.
+schedule running. The option appears only when the applet is not on your panel or dock.
 
 **If the screen gets stuck with a tint:** run this to reset it. For the Flatpak or
 a source install, use `/usr/local/bin` in place of `/usr/bin`. Note that it doesn't work on
