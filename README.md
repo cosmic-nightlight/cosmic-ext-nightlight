@@ -13,9 +13,8 @@ Night Light is an applet for the COSMIC desktop that warms your screen's colors
 at night to cut blue light. It can follow your local sunset and sunrise or a
 schedule you set, and it can also dim the screen when the night light turns on.
 
-COSMIC won't have a built-in night light until Epoch 3 ([cosmic-epoch#2498]).
-The usual tools (`redshift`, `gammastep`, `wlsunset`) don't work on it either.
-See [How it works](#how-it-works).
+COSMIC won't have a built-in night light until Epoch 3 ([cosmic-comp#2059]).
+The usual tools (`redshift`, `gammastep`, `wlsunset`) don't work on it either. See [How it works](#how-it-works).
 
 This is an unofficial community project. It isn't made or endorsed by System76.
 
@@ -285,7 +284,6 @@ journalctl --user -b | grep -E 'nightlight|backend: '
 ## For Contributing
 
 - For adding or updating translations, see [docs/translating.md](docs/translating.md).
-  No coding is needed.
 - For building from source, see [docs/building.md](docs/building.md).
 - For how the code is laid out, see [docs/architecture.md](docs/architecture.md).
 - For building the `.deb`, `.rpm`, Arch or Nix package, see [PACKAGING.md](PACKAGING.md).
@@ -317,6 +315,6 @@ MPL-2.0
 If Night Light helps you, a star helps other people find it.
 
 [cosmic-comp#764]: https://github.com/pop-os/cosmic-comp/issues/764
-[cosmic-epoch#2498]: https://github.com/pop-os/cosmic-epoch/issues/2498
+[cosmic-comp#2059]: https://github.com/pop-os/cosmic-comp/issues/2059
 [jjo/drm-colortemp]: https://github.com/jjo/drm-colortemp
 [#57]: https://github.com/cosmic-nightlight/cosmic-ext-nightlight/issues/57
