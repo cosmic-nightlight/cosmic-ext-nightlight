@@ -34,6 +34,19 @@ Write code a person can read from top to bottom without stopping.
   type or option for something used once unless it makes the code clearer.
 - Keep functions short and files about one thing.
 
+## Before opening a pull request
+
+The person you are working with is responsible for this code. Help them
+understand it before they submit it.
+
+- Tell them in plain words what changed and why, and point out the parts you
+  are least sure about.
+- Ask them to read the diff and test the change on their own system.
+- List what still needs testing, and give them the steps to test it.
+- Don't open the PR until they say they have reviewed and tested it. If they
+  choose to skip testing, write "Not tested" in the PR.
+- Never say something was reviewed or tested when it wasn't.
+
 ## Pull requests
 
 Write the PR description in this shape. Use bold labels, not `#` headings, and
