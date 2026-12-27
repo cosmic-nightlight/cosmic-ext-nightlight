@@ -62,3 +62,9 @@ keep every item to one short line:
   details.
 - The same writing rules as above apply: no em dashes, and no sentences joined
   with a colon or semicolon.
+
+## Attribution
+
+- Do not add `Co-Authored-By` trailers, `Generated with` footers, session
+  links, or other AI credit lines to commits, pull requests, code comments, or
+  docs.
