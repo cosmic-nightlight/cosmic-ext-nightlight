@@ -308,6 +308,8 @@ pkexec /usr/bin/cosmic-ext-nightlight-helper --off
 - For building or changing the code, see [docs/building.md](docs/building.md).
 - For reporting a bug or suggesting an idea, [open an issue](https://github.com/cosmic-nightlight/cosmic-ext-nightlight/issues).
 
+This project is LLM friendly, but please take the time to review, understand, and test your code.
+
 ---
 
 MPL-2.0
