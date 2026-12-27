@@ -22,18 +22,16 @@ The usual tools (`redshift`, `gammastep`, `wlsunset`) don't work on it either.
 <dl><dd>
 
 COSMIC doesn't support the Wayland protocol that night light tools use to
-change screen colors yet ([cosmic-comp#764]). So this app writes the colors
+change screen colors yet ([cosmic-comp#764]), so this app writes the colors
 straight to the kernel's display driver (DRM) instead.
 
 COSMIC holds an exclusive lock on the display (DRM master), so normally nothing
 else can change it. A root helper borrows a copy of COSMIC's own handle to the
-display and writes the colors through that. The kernel treats it as coming from
-COSMIC.
+display and writes the colors through that, which the kernel then treats as coming from COSMIC. 
 
 If that doesn't work on your system, the helper falls back to the method used
-by [jjo/drm-colortemp]. It switches to another virtual terminal so COSMIC lets
-go of the lock, writes the colors and switches back. This is what causes the
-brief flicker.
+by [jjo/drm-colortemp]. It switches to another virtual terminal (which causes the flicker) so COSMIC lets
+go of the lock, writes the colors, and switches back.
 
 The color curve uses Tanner Helland's color temperature formula.
 
@@ -276,7 +274,7 @@ change.
 schedule running. The option appears once the applet is off your panel and dock.
 
 **If the screen gets stuck with a tint:** run this to reset it. For the Flatpak or
-a source install, use `/usr/local/bin` in place of `/usr/bin`. It doesn't work on
+a source install, use `/usr/local/bin` in place of `/usr/bin`. Note that it doesn't work on
 NixOS.
 
 ```sh
