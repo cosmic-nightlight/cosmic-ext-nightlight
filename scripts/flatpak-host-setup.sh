@@ -28,7 +28,7 @@
 # that same prompt here buys the change *and* permanent silence, instead of just
 # the change. The GUI therefore routes its first privileged call through this
 # script rather than straight at the helper. See `privileged_program` in
-# crates/cosmic-ext-nightlight/src/backend.rs.
+# crates/cosmic-ext-nightlight/src/backend/helper.rs.
 #
 # Usage (from inside the sandbox, where $app is /.flatpak-info's app-path):
 #   flatpak-spawn --host pkexec "$app/libexec/cosmic-ext-nightlight-setup"
