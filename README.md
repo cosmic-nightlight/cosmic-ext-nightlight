@@ -322,6 +322,7 @@ is one file, and no coding is needed. Partial translations are welcome. See
   in a wide time zone it can be off by half an hour. Use a **Custom Schedule**
   if you want exact times.
 - Requires admin rights (membership in `wheel` or `sudo`).
+- Doesn't work on Asahi Linux (Apple Silicon Macs) yet. See [#57].
 
 ---
 
@@ -353,3 +354,4 @@ If Night Light helps you, a star helps other people find it.
 [cosmic-comp#764]: https://github.com/pop-os/cosmic-comp/issues/764
 [cosmic-epoch#2498]: https://github.com/pop-os/cosmic-epoch/issues/2498
 [jjo/drm-colortemp]: https://github.com/jjo/drm-colortemp
+[#57]: https://github.com/cosmic-nightlight/cosmic-ext-nightlight/issues/57

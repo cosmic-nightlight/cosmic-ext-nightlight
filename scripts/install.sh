@@ -65,14 +65,16 @@ stop_replaced_processes() {
 }
 
 echo ">> Building nightlight-helper (release)..."
-cargo build --release -p nightlight-helper
+# --locked: the binary that ends up root-owned is built from the dependency set
+# pinned in Cargo.lock, not from whatever the resolver would pick today.
+cargo build --locked --release -p nightlight-helper
 
 helper_bin="$repo_root/target/release/cosmic-ext-nightlight-helper"
 [[ -x "$helper_bin" ]] || { echo "helper binary not found at $helper_bin" >&2; exit 1; }
 
 if [[ "$build_gui" -eq 1 ]]; then
     echo ">> Building cosmic-ext-nightlight GUI (release)... (this pulls libcosmic and is slow)"
-    cargo build --release -p cosmic-ext-nightlight
+    cargo build --locked --release -p cosmic-ext-nightlight
 fi
 
 echo ">> Installing (requires sudo)..."

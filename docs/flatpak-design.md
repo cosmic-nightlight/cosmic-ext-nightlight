@@ -254,8 +254,15 @@ app update" but "does the installed helper still speak the language the GUI
 needs" — so the helper's command line is treated as a **frozen contract**:
 
 ```
---temp <kelvin>   --brightness <0.0-1.0>   --off   --session-vt <n>
+--temp <kelvin>   --brightness <0.1-1.0>   --off   --session-vt <n>
 ```
+
+The brightness floor is newer than the range it replaces. A brightness of zero
+writes an all-black ramp, which nobody can recover from by looking at the
+screen, and the helper is reachable without a password. Values just above zero
+are too dark to find the controls again, so the helper refuses anything below
+0.1. The GUI's own slider bottom is 0.35, so no GUI ever sends a value the floor
+refuses.
 
 Nothing in the last four releases changed it. The helper exposes `--version`, the
 GUI checks the host copy at startup, and the setup is re-offered only when the
@@ -296,7 +303,9 @@ GUI relies on for fades and for previews while a slider is dragged. Contract 5
 is another bump of the second kind, for the helper-side fixes from the 0.7.0
 audit, so hosts set up by a 0.7.0 Nightly pick them up. Contract 6 is one more,
 for the helper-side fixes from the fourth audit: no VT bounce when the displays
-fall asleep during a fade, and no change to another user's screen.
+fall asleep during a fade, and no change to another user's screen. Contract 7
+raises the helper's brightness floor from 0.0 to 0.1, so hosts set up with
+contract 6 get the helper that refuses a screen-blanking brightness.
 
 ## The setup UI
 

@@ -26,9 +26,19 @@
 # Usage: scripts/stamp-dev-version.sh
 set -eu
 
-tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
+# Fall back to the highest release tag if no tag is reachable from HEAD
+# (for example after a history rewrite before the next release is tagged).
+if tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null); then
+    count=$(git rev-list --count "$tag"..HEAD)
+else
+    tag=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -n 1)
+    if [ -z "$tag" ]; then
+        echo "error: no v* tags found in repository" >&2
+        exit 1
+    fi
+    count=$(git rev-list --count HEAD)
+fi
 base=${tag#v}
-count=$(git rev-list --count "$tag"..HEAD)
 sha=$(git rev-parse --short=7 HEAD)
 
 deb="$base+git$count.g$sha"

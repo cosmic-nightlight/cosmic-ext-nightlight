@@ -30,7 +30,7 @@ pub mod gamma;
 pub mod vt;
 mod wireplumber;
 
-pub use gamma::{MAX_KELVIN, MIN_KELVIN, NEUTRAL_KELVIN};
+pub use gamma::{MAX_KELVIN, MIN_BRIGHTNESS, MIN_KELVIN, NEUTRAL_KELVIN};
 
 /// Outcome of an [`apply`] call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,10 +395,11 @@ pub fn is_root() -> bool {
 /// helper can deliver, since an old copy on the host would otherwise keep the
 /// bug. Adding an argument the GUI does not require is not a bump.
 ///
-/// The command line has not changed since contract 1:
+/// The command line has stayed the same since contract 1, except that
+/// contract 7 raised the brightness floor:
 ///
 /// ```text
-/// --temp <kelvin>   --brightness <0.0-1.0>   --off   --session-vt <n>
+/// --temp <kelvin>   --brightness <0.1-1.0>   --off   --session-vt <n>
 /// ```
 ///
 /// Contract 2 leaves it as it was. It exists so that hosts set up by 0.5.x or
@@ -423,7 +424,11 @@ pub fn is_root() -> bool {
 /// 0.7.0 Nightly get the helper-side fixes from the fourth audit: no VT bounce
 /// when the displays fall asleep during a fade, and another user's screen left
 /// alone.
-pub const HELPER_CONTRACT: u32 = 6;
+///
+/// Contract 7 raises the brightness floor from 0.0 to 0.1. It exists so that
+/// hosts set up with contract 6 get a helper that refuses a screen-blanking
+/// brightness.
+pub const HELPER_CONTRACT: u32 = 7;
 
 /// The line `cosmic-ext-nightlight-helper --version` prints.
 ///
