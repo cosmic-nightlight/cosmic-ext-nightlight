@@ -3,8 +3,9 @@
   <img src="data/icons/hicolor/scalable/apps/io.github.cosmic_ext_nightlight.svg" width="96" alt="">
   <h1>Night Light for COSMIC™</h1>
   <p>
-    <a href="#guides">Guides</a> ·
-    <a href="#for-contributing">For Contributing</a>
+    <a href="#install">Install</a> ·
+    <a href="#using-it">Using It</a> ·
+    <a href="#for-contributing">Contributing</a>
   </p>
 </div>
 
@@ -61,13 +62,7 @@ This is an unofficial community project. It isn't made or endorsed by System76.
 </table>
 </div>
 
-## Guides
-
-<a id="install"></a>
-<details>
-<summary><b>Install</b></summary>
-<br>
-<dl><dd>
+## Install
 
 **1. Get the package.** On Pop!_OS or Ubuntu:
 
@@ -248,8 +243,7 @@ removes the helper.
 **2. Add the applet:** **COSMIC Settings → Desktop → Panel** (or **Dock**)
 **→ Configure applets → Add applet → Night Light**.
 
-</dd></dl>
-</details>
+## Guides
 
 <a id="using-it"></a>
 <details>
