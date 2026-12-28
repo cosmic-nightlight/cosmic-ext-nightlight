@@ -56,6 +56,10 @@ status-off = Off
 # e.g. "6:45AM" or "06:45".
 status-on-until = On Until { $time }
 status-off-until = Off Until { $time }
+# Shown in place of "On Until" while "Sunset to Sunrise" is gradually changing
+# the screen. { $time } is when the change finishes.
+status-fading-in-until = Fading In Until { $time }
+status-fading-out-until = Fading Out Until { $time }
 
 ## Schedule
 

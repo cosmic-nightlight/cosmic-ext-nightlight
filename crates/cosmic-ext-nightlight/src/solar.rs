@@ -12,8 +12,17 @@
 //! itself takes for the light/dark theme switch: read the configured time zone,
 //! look its coordinates up in the tz database already on disk, and do the solar
 //! math in process. No daemon, no network, no permission, and no question put to
-//! the user. A time zone locates you to a few hundred kilometers, which moves
-//! sunset by minutes — far inside the margin that matters for tinting a screen.
+//! the user.
+//!
+//! The cost is accuracy in wide zones. The zone's coordinates are its reference
+//! city's, and most zones are small enough that this moves sunset by minutes.
+//! Some are not. `America/Chicago` runs from the Gulf Coast to Canada, so on the
+//! coast in late November the real sunset is about 35 minutes after Chicago's,
+//! and in midsummer about 25 minutes before it. The error changes sign with the
+//! seasons, so no fixed offset corrects it. The schedule's fade
+//! (`config::FADE_MINUTES`) is what keeps it from showing: it starts slowly
+//! enough that a sunset worked out too early barely tints anything before the
+//! real one.
 
 use std::sync::Mutex;
 
@@ -58,72 +67,63 @@ pub struct SunTimes {
     pub sunset_minutes: u32,
 }
 
-/// Everything a day's worth of sun costs a file read to work out.
-#[derive(Clone, Copy)]
-struct Today {
+/// Where a time zone was found to be, and the day it was looked up.
+struct Location {
+    zone: Option<String>,
     date: NaiveDate,
-    /// Whether a location could be worked out at all — a different question
-    /// from whether there were any times, since a polar winter has a location
-    /// and no sunrise. Kept here rather than re-derived on demand so that
-    /// asking costs nothing: the settings window asks on every render.
-    located: bool,
-    times: Option<SunTimes>,
+    coordinates: Option<Coordinates>,
 }
 
-/// Today's answer, remembered until the local date rolls over.
+/// The last location looked up, so that ticks and renders don't re-read the
+/// zone tables. Looked up again when the time zone changes, and once a day in
+/// case the tables could not be read.
 ///
-/// Every run mode asks for this on its tick, and the two GUIs ask again on every
-/// render, so it must not re-read the zone tables each time. It changes once a
-/// day, so cache it for exactly that long: the entry is keyed by the local date,
-/// which also means a machine left running overnight recomputes on its own
-/// rather than tinting to yesterday's sun — and picks up a time zone changed by
-/// travel within a day of it happening.
-static TODAY: Mutex<Option<Today>> = Mutex::new(None);
+/// Holds no local times. `Local` can take a second to notice a new time zone,
+/// and times converted in that second would be kept with the old offset.
+static LOCATION: Mutex<Option<Location>> = Mutex::new(None);
 
 /// Today's sunrise and sunset here, or `None` if there is no location to work
 /// from or the sun doesn't cross the horizon today.
 pub fn today() -> Option<SunTimes> {
-    current().times
+    let date = Local::now().date_naive();
+    sun_times_on(local_coordinates(date)?, date)
 }
 
 /// Whether a location could be worked out at all, which is a different question
 /// from whether the sun rose today. The settings window asks so it can say which
 /// of the two happened.
 pub fn have_location() -> bool {
-    current().located
-}
-
-/// The cached day, computing it if the date has moved on.
-fn current() -> Today {
-    let date = Local::now().date_naive();
-
-    // A panic elsewhere while this was held would poison the lock, and a night
-    // light that stops following the sun for the rest of the session is a worse
-    // outcome than reusing whatever was cached. Nothing here can leave the entry
-    // half-written anyway: it is one assignment of a `Copy` value.
-    let mut cached = TODAY.lock().unwrap_or_else(|err| err.into_inner());
-
-    if let Some(today) = *cached {
-        if today.date == date {
-            return today;
-        }
-    }
-
-    let coordinates = local_coordinates();
-    let today = Today {
-        date,
-        located: coordinates.is_some(),
-        times: coordinates.and_then(|at| sun_times_on(at, date)),
-    };
-    *cached = Some(today);
-    today
+    local_coordinates(Local::now().date_naive()).is_some()
 }
 
 /// The coordinates of the configured time zone, or `None` if the zone can't be
 /// read or isn't in the tables.
-fn local_coordinates() -> Option<Coordinates> {
-    let zone = timezone_name()?;
-    coordinates_for(&zone)
+fn local_coordinates(date: NaiveDate) -> Option<Coordinates> {
+    // A panic elsewhere must not stop the schedule from following the sun.
+    let mut cached = LOCATION.lock().unwrap_or_else(|err| err.into_inner());
+    cached_coordinates(&mut cached, timezone_name(), date, coordinates_for)
+}
+
+/// The cached coordinates, looked up again if `zone` or `date` has changed.
+fn cached_coordinates(
+    cached: &mut Option<Location>,
+    zone: Option<String>,
+    date: NaiveDate,
+    look_up: impl FnOnce(&str) -> Option<Coordinates>,
+) -> Option<Coordinates> {
+    if let Some(location) = cached {
+        if location.zone == zone && location.date == date {
+            return location.coordinates;
+        }
+    }
+
+    let coordinates = zone.as_deref().and_then(look_up);
+    *cached = Some(Location {
+        zone,
+        date,
+        coordinates,
+    });
+    coordinates
 }
 
 /// The configured time zone's name, e.g. `"America/Chicago"`.
@@ -383,6 +383,36 @@ CA\t+4439-06336\tAmerica/Halifax\tAtlantic - NS (most areas), PE
         latitude: 40.7128,
         longitude: -74.0060,
     };
+
+    /// Changing the time zone moves the schedule at once, even on the same day.
+    #[test]
+    fn a_new_time_zone_is_looked_up_the_same_day() {
+        let mut cached = None;
+        let today = day(2026, 12, 28);
+        let mut ask = |zone: &str, date, found| {
+            cached_coordinates(&mut cached, Some(zone.to_owned()), date, |_| found)
+        };
+        let halifax = Coordinates {
+            latitude: 44.65,
+            longitude: -63.6,
+        };
+
+        assert_eq!(
+            ask("America/New_York", today, Some(NEW_YORK)),
+            Some(NEW_YORK)
+        );
+        assert_eq!(
+            ask("America/New_York", today, None),
+            Some(NEW_YORK),
+            "cached"
+        );
+        assert_eq!(ask("America/Halifax", today, Some(halifax)), Some(halifax));
+        assert_eq!(
+            ask("America/Halifax", day(2026, 12, 29), None),
+            None,
+            "next day"
+        );
+    }
 
     /// Checked against published almanac times. Five minutes of tolerance is
     /// far tighter than the error a time zone's worth of position introduces,
