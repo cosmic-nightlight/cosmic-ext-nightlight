@@ -4,7 +4,6 @@
   <h1>Night Light for COSMIC™</h1>
   <p>
     <a href="#install">Install</a> ·
-    <a href="#using-it">Using It</a> ·
     <a href="#for-contributing">Contributing</a>
   </p>
 </div>
