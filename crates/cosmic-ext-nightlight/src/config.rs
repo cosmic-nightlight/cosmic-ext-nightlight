@@ -292,6 +292,26 @@ impl Settings {
         }
     }
 
+    /// The fade the screen is in the middle of, if any. A manual override skips
+    /// the fade, so it never counts as one.
+    fn fade_at(&self, minute_of_day: u32, fades: bool) -> Option<Fade> {
+        let (sunset, sunrise) = self.window()?;
+        if !fades || self.tint_override != Override::Auto {
+            return None;
+        }
+        let length = fade_length(sunset, sunrise);
+        let (since, until) = night_position(minute_of_day, sunset, sunrise)?;
+        if since < length {
+            Some(Fade::In {
+                until: (sunset + length) % MINUTES_PER_DAY,
+            })
+        } else if until < length {
+            Some(Fade::Out { until: sunrise })
+        } else {
+            None
+        }
+    }
+
     /// Whether this schedule fades on this machine. See [`fades_for`].
     fn fades(&self) -> bool {
         fades_for(self.schedule, !flickers())
@@ -400,6 +420,13 @@ fn override_for_at(on: bool, schedule_wants: bool, warming: bool) -> Override {
     } else {
         Override::Auto
     }
+}
+
+/// A fade in progress and the minute of the day it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fade {
+    In { until: u32 },
+    Out { until: u32 },
 }
 
 /// How long the schedule takes to fade the tint in after sunset, and to fade it
@@ -1349,8 +1376,9 @@ pub fn warmth_ends() -> (String, String) {
 }
 
 /// The line under the "Night Light" toggle, shared by the applet popup and the
-/// settings window. On a schedule it names the time the current state runs out;
-/// with no schedule there is nothing to count down to.
+/// settings window. On a schedule it names the time the current state runs out,
+/// or the fade in progress finishes. With no schedule there is nothing to count
+/// down to.
 ///
 /// `tint_on` is passed in rather than recomputed so the caller's toggle and this
 /// text can't disagree if the clock ticks over a boundary between the two.
@@ -1364,10 +1392,23 @@ pub fn status_text(settings: &Settings, tint_on: bool) -> String {
     };
 
     let military = is_military_time();
-    if tint_on {
-        fl!("status-on-until", time = format_time(sunrise, military))
-    } else {
-        fl!("status-off-until", time = format_time(sunset, military))
+    if !tint_on {
+        return fl!("status-off-until", time = format_time(sunset, military));
+    }
+    match settings.fade_at(now_minute_of_day(), settings.fades()) {
+        Some(Fade::In { until }) => {
+            fl!(
+                "status-fading-in-until",
+                time = format_time(until, military)
+            )
+        }
+        Some(Fade::Out { until }) => {
+            fl!(
+                "status-fading-out-until",
+                time = format_time(until, military)
+            )
+        }
+        None => fl!("status-on-until", time = format_time(sunrise, military)),
     }
 }
 
@@ -1706,6 +1747,36 @@ mod tests {
         assert_eq!(settings.target_at(21 * 60, false).0, Some(4500));
         assert_eq!(settings.target_at(4 * 60 + 59, false).0, Some(4500));
         assert_eq!(settings.target_at(5 * 60, false).0, None);
+    }
+
+    /// The status line names a fade only while one is changing the screen.
+    #[test]
+    fn a_fade_is_reported_only_while_it_runs() {
+        let settings = fading();
+        let fading_in = Some(Fade::In { until: 22 * 60 });
+        let fading_out = Some(Fade::Out { until: 5 * 60 });
+
+        assert_eq!(settings.fade_at(20 * 60 + 59, true), None);
+        assert_eq!(settings.fade_at(21 * 60, true), fading_in);
+        assert_eq!(settings.fade_at(21 * 60 + 59, true), fading_in);
+        assert_eq!(settings.fade_at(22 * 60, true), None);
+        assert_eq!(settings.fade_at(4 * 60, true), None);
+        assert_eq!(settings.fade_at(4 * 60 + 1, true), fading_out);
+        assert_eq!(settings.fade_at(5 * 60, true), None);
+        assert_eq!(settings.fade_at(21 * 60 + 30, false), None);
+
+        let forced_on = Settings {
+            tint_override: Override::On,
+            ..settings
+        };
+        assert_eq!(forced_on.fade_at(21 * 60 + 30, true), None);
+    }
+
+    /// A fade in that crosses midnight ends at a time on the next day's clock.
+    #[test]
+    fn a_fade_past_midnight_wraps_its_end_time() {
+        let settings = scheduled(23 * 60 + 30, 7 * 60);
+        assert_eq!(settings.fade_at(10, true), Some(Fade::In { until: 30 }));
     }
 
     /// A short window splits itself between the two fades rather than letting
