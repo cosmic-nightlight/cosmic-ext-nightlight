@@ -62,7 +62,13 @@ This is an unofficial community project. It isn't made or endorsed by System76.
 </table>
 </div>
 
-## Install
+## Guides
+
+<a id="install"></a>
+<details>
+<summary><b>Install</b></summary>
+<br>
+<dl><dd>
 
 **1. Get the package.** On Pop!_OS or Ubuntu:
 
@@ -243,7 +249,8 @@ removes the helper.
 **2. Add the applet:** **COSMIC Settings → Desktop → Panel** (or **Dock**)
 **→ Configure applets → Add applet → Night Light**.
 
-## Guides
+</dd></dl>
+</details>
 
 <a id="using-it"></a>
 <details>
