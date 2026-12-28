@@ -45,11 +45,20 @@ This is an unofficial community project. It isn't made or endorsed by System76.
 ## Screenshots
 
 <div align="center">
-<img src="docs/screenshots/applet_light.png#gh-light-mode-only" width="270" align="middle" alt="Night Light applet popup">
-<img src="docs/screenshots/applet_dark.png#gh-dark-mode-only" width="270" align="middle" alt="Night Light applet popup">
-<img src="docs/screenshots/settings_light.png#gh-light-mode-only" width="550" align="middle" alt="Night Light settings window">
-<img src="docs/screenshots/settings_dark.png#gh-dark-mode-only" width="550" align="middle" alt="Night Light settings window">
-<br><sub>The panel popup and the settings window</sub>
+<table>
+<tr>
+<td align="center">
+<img src="docs/screenshots/settings_light.png#gh-light-mode-only" width="520" alt="Night Light settings window">
+<img src="docs/screenshots/settings_dark.png#gh-dark-mode-only" width="520" alt="Night Light settings window">
+<br><sub>The settings window</sub>
+</td>
+<td align="center">
+<img src="docs/screenshots/applet_light.png#gh-light-mode-only" width="255" alt="Night Light applet popup">
+<img src="docs/screenshots/applet_dark.png#gh-dark-mode-only" width="255" alt="Night Light applet popup">
+<br><sub>The panel popup</sub>
+</td>
+</tr>
+</table>
 </div>
 
 ## Guides
