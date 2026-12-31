@@ -421,13 +421,12 @@ impl NightLightApplet {
                     .push(widget::text::caption(more)),
             );
 
-        let temperature_row = settings::item(
-            fl!(
-                "temperature",
+        let temperature_row = settings::item::builder(fl!("temperature"))
+            .description(fl!(
+                "temperature-value",
                 kelvin = (self.temperature as i32).to_string()
-            ),
-            temperature_slider,
-        );
+            ))
+            .control(temperature_slider);
 
         // The note is a footnote to the controls above it, not to the slider it
         // happens to follow. The toggle flickers just as much. Temperature is

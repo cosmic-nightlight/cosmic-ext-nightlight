@@ -617,30 +617,15 @@ impl cosmic::Application for SettingsWindow {
                     ),
             )
             .add(
-                widget::settings::item::builder(fl!(
-                    "temperature",
-                    kelvin = (self.temperature as i32).to_string()
-                ))
-                .control(self.temperature_slider()),
+                widget::settings::item::builder(fl!("temperature"))
+                    .control(self.temperature_slider()),
             )
             .add(
-                widget::settings::item::builder(fl!(
-                    "brightness",
-                    percent = ((self.brightness * 100.0).round() as i32).to_string()
-                ))
-                // Brightness rides on the tint, so it does nothing while the
-                // night light is off — say so, or setting it by day looks broken.
-                .description(fl!("brightness-description"))
-                .control(
-                    widget::slider(
-                        MIN_BRIGHTNESS..=1.0,
-                        self.brightness,
-                        Message::BrightnessChanged,
-                    )
-                    .step(0.01_f32)
-                    .on_release(Message::BrightnessCommitted)
-                    .width(Length::Fixed(SLIDER_WIDTH)),
-                ),
+                widget::settings::item::builder(fl!("brightness"))
+                    // Brightness rides on the tint, so it does nothing while the
+                    // night light is off. Say so, or setting it by day looks broken.
+                    .description(fl!("brightness-description"))
+                    .control(self.brightness_slider()),
             );
         let night_light = self.with_shortcut_row(night_light);
 
@@ -1199,34 +1184,70 @@ impl SettingsWindow {
         }
     }
 
-    /// The temperature slider, plus the captions that say which way is warmer.
+    /// The temperature slider, with the Kelvin readout to its left and the
+    /// captions that say which way is warmer under the track.
     ///
-    /// The track runs in warmth rather than Kelvin — see [`config::MAX_WARMTH`]
-    /// for why — so the Kelvin in the row's label is a readout of where the
-    /// handle sits, not the quantity being dragged. The captions are what carry
-    /// the direction: a bare "5300K" is exact and still says nothing about
-    /// which end is the orange one.
+    /// The track runs in warmth rather than Kelvin (see [`config::MAX_WARMTH`]
+    /// for why), so the readout is where the handle sits, not the quantity
+    /// being dragged. The captions carry the direction: a bare "5300K" is exact
+    /// and still says nothing about which end is the orange one.
     fn temperature_slider(&self) -> Element<'_, Message> {
+        let value = widget::text::body(fl!(
+            "temperature-value",
+            kelvin = (self.temperature as i32).to_string()
+        ));
         let slider = widget::slider(
             0.0..=config::MAX_WARMTH,
             config::warmth_of(self.temperature),
             |warmth| Message::TemperatureChanged(config::kelvin_of(warmth)),
         )
         .step(50.0_f32)
-        .on_release(Message::TemperatureCommitted);
+        .on_release(Message::TemperatureCommitted)
+        .width(Length::Fixed(SLIDER_WIDTH));
+
+        // Center the readout against the track itself, not the track plus captions.
+        let track = widget::Row::new()
+            .spacing(cosmic::theme::spacing().space_s)
+            .align_y(Alignment::Center)
+            .push(value)
+            .push(slider);
 
         let (less, more) = config::warmth_ends();
         // The left caption takes the slack rather than a spacer sitting between
         // the two, which keeps the right one pinned to the track's end.
         let ends = widget::Row::new()
+            .width(Length::Fixed(SLIDER_WIDTH))
             .push(widget::text::caption(less).width(Length::Fill))
             .push(widget::text::caption(more));
 
         widget::Column::new()
             .spacing(2)
-            .width(Length::Fixed(SLIDER_WIDTH))
-            .push(slider)
+            .align_x(Alignment::End)
+            .push(track)
             .push(ends)
+            .into()
+    }
+
+    /// The brightness slider, with the percentage readout to its left.
+    fn brightness_slider(&self) -> Element<'_, Message> {
+        let value = widget::text::body(fl!(
+            "brightness-value",
+            percent = ((self.brightness * 100.0).round() as i32).to_string()
+        ));
+        let slider = widget::slider(
+            MIN_BRIGHTNESS..=1.0,
+            self.brightness,
+            Message::BrightnessChanged,
+        )
+        .step(0.01_f32)
+        .on_release(Message::BrightnessCommitted)
+        .width(Length::Fixed(SLIDER_WIDTH));
+
+        widget::Row::new()
+            .spacing(cosmic::theme::spacing().space_s)
+            .align_y(Alignment::Center)
+            .push(value)
+            .push(slider)
             .into()
     }
 
