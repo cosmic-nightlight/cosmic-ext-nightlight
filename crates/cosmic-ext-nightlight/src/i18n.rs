@@ -53,7 +53,7 @@ pub static LANGUAGE_LOADER: LazyLock<FluentLanguageLoader> = LazyLock::new(|| {
 ///
 /// ```ignore
 /// fl!("app-name")
-/// fl!("temperature", kelvin = "5300")
+/// fl!("temperature-value", kelvin = "5300")
 /// ```
 ///
 /// Arguments are named to match the `{ $placeholders }` in the message. Pass

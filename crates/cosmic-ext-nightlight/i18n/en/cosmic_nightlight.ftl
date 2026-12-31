@@ -34,17 +34,19 @@ applet-settings-button = Night Light Settings...
 # flicker lasts depends on the graphics card.
 flicker-note = Night light changes may briefly flicker the screen
 
+temperature = Temperature
 # { $kelvin } is a colour temperature, already formatted, e.g. "5300". "K" is
 # the unit symbol for kelvin.
-temperature = Temperature: { $kelvin }K
+temperature-value = { $kelvin }K
 # The captions under the two ends of the temperature slider. The Kelvin readout
 # is exact but says nothing about which way is warmer, and a lower number
 # reading as *more* orange is not something to make anyone infer.
 warmth-less = Less warm
 warmth-more = More warm
 
+brightness = Brightness
 # { $percent } is already formatted, e.g. "80".
-brightness = Brightness: { $percent }%
+brightness-value = { $percent }%
 brightness-description = Dims the screen while the night light is on
 
 ## The line under the Night Light toggle
